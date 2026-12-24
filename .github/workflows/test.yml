@@ -24,6 +24,20 @@ jobs:
               raise SystemExit("the worker can reach the internet")
           print("no internet, no secrets")
           PY
+      - name: Older designs keep the setup they started with
+        run: |
+          docker compose --project-directory . exec -T app python - <<'PY'
+          import json, pathlib, tempfile, types
+          import agent
+          def get(api):
+              d = types.SimpleNamespace(dir=pathlib.Path(tempfile.mkdtemp()), api=api); return agent.setup(d), agent.setup(d)
+          (old, again), (new, _) = get([{"role": "user", "content": "hi"}]), get([])
+          first = json.loads(pathlib.Path("first_setup.json").read_text())
+          assert old == again and old["system"] == first["system"] and old["tools"] == first["tools"], "an older design changed"
+          assert [t["name"] for t in old["tools"]] == ["build_model", "run_script", "view_version"]
+          assert new["system"] == agent.SYSTEM and "edit_model" in [t["name"] for t in new["tools"]]
+          print("older designs unchanged")
+          PY
       - run: pip install playwright==1.66.1 pillow && playwright install --with-deps chromium
       - run: python tests/test_app.py
       - if: always()

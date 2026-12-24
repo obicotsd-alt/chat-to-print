@@ -18,18 +18,18 @@ def plan(messages):
     last = messages[-1]["content"]
     if last[0]["type"] == "tool_result":
         if last[0]["is_error"]:
-            return [("tool", "build_model", {"summary": "Mounting plate", "code": PLATE.format(L=60)})]
+            return [("tool", "edit_model", {"summary": "Mounting plate", "edits": [{"old": "Hole(HOLE / 0)", "new": "Hole(HOLE / 2)"}]})]
         assert any(b["type"] == "image" for b in last[0]["content"]), "no picture of the model"
         return [("text", "Here is a **60 mm plate** with two holes:\n- 10 mm holes\n- 30 mm apart")]
     said = last[-1]["text"]
     if "longer" in said:
-        return [("text", "Making it longer."), ("tool", "build_model", {"summary": "Longer, 80 mm", "code": PLATE.format(L=80)})]
+        return [("text", "Making it longer."), ("tool", "edit_model", {"summary": "Longer, 80 mm", "version": 1, "edits": [{"old": "= 60,", "new": "= 80,"}]})]
     if "slowly" in said:
         return [("tool", "build_model", {"summary": "Never ends", "code": "while True: pass"})]
     if "photo" in said:
         assert last[0]["type"] == "image", "the photo is missing"
         return [("text", "I can see the photo.")]
-    return [("tool", "build_model", {"summary": "Broken", "code": "result = 1 / 0"})]
+    return [("tool", "build_model", {"summary": "Broken", "code": PLATE.format(L=60).replace("HOLE / 2", "HOLE / 0")})]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -39,8 +39,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); m = body["messages"]
         # The history must only ever grow, or real Claude rejects its own earlier thinking.
-        kept = [s for s in seen if m[:len(s["messages"])] == s["messages"]]
-        seen.append({"messages": m, "grew": not seen or bool(kept), "model": body["model"], "beta": self.headers.get("anthropic-beta"),
+        setup = {k: body[k] for k in ("system", "tools", "model", "output_config")}
+        kept = [s for s in seen if m[:len(s["messages"])] == s["messages"] and s["setup"] == setup]
+        seen.append({"messages": m, "setup": setup, "grew": len(m) == 1 or bool(kept), "model": body["model"], "beta": self.headers.get("anthropic-beta"),
                      "fallbacks": body.get("fallbacks"), "key": self.headers.get("x-api-key")})
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
 

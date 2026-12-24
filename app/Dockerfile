@@ -11,7 +11,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY *.py ./
+COPY *.py first_setup.json ./
 COPY static static
 COPY --from=viewer /vendor static/vendor
 RUN useradd --uid 10001 app && mkdir /data && chown app /data

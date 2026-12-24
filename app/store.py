@@ -51,12 +51,17 @@ class Design:
         self.state = json.loads((self.dir / "state.json").read_text())
         api = self.dir / "api.json"
         self.api = json.loads(api.read_text()) if api.exists() else []
+        draft = self.dir / "draft.py"
+        self.draft = draft.read_text() if draft.exists() else ""   # the last script Claude built or edited
         self.task, self.listeners, self.live = None, set(), {"status": "", "text": ""}
 
     def save(self):
         self.state["updated"] = time.time()
         write(self.dir / "state.json", json.dumps(self.state))
         write(self.dir / "api.json", json.dumps(self.api))
+
+    def keep_draft(self):
+        write(self.dir / "draft.py", self.draft)
 
     def delete(self):
         shutil.rmtree(self.dir); self.open_ones.pop(self.state["id"], None)

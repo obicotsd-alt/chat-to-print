@@ -1,5 +1,6 @@
 """The chat: sends the conversation to Claude and runs the tools it asks for."""
 import asyncio, base64, json, os, time, urllib.request
+from pathlib import Path
 
 import anthropic
 
@@ -16,7 +17,8 @@ SYSTEM = """You design 3D-printable parts in a chat. The person sees your latest
 - Ask first only when a wrong guess would make the part useless, usually the size of something it must fit. Ask in one short round. Otherwise choose sensible sizes, build, and say what you assumed.
 - Build early so they have something to look at. After each build, look at the picture and the figures you get back. If something is wrong, missing or floating, fix it and build again before you reply.
 - Make one version per meaningful change. To measure an attached file or test an idea, use run_script, which saves nothing.
-- For a change, start from the script of the version they are viewing, and change only what they asked for. They may go back to an old version and continue from there; use view_version to read a script you can't see.
+- To change or fix a script, use edit_model and send only the lines that change. Send a complete script with build_model only for a new part or when most of it changes.
+- For a change, start from the version they are viewing, and change only what they asked for. They may go back to an old version and continue from there; use view_version to read a script you can't see.
 - Messages can carry a note with the version on their screen and any faces, edges or points they selected, with coordinates in mm. "This hole" or "here" means that selection. Z is up and the part always sits on Z = 0.
 - Keep replies to a few short sentences in plain words: what you made or changed, the key sizes, your assumptions and any weak point. They can't see your scripts, so don't mention code, tools or variable names.
 - You can't slice or print. When they are happy, tell them to press "Slice & print".
@@ -24,6 +26,7 @@ SYSTEM = """You design 3D-printable parts in a chat. The person sees your latest
 # Script rules
 - Use build123d, in millimetres, with the main sizes as named variables at the top. Assign the finished part to `result` (a Part, a builder, or a list of solids). numpy and trimesh are available. There is no internet.
 - Attached model files are in `inputs/`. Load STEP with import_step. Load STL with `trimesh.load("inputs/x.stl", force="mesh")` and assign a trimesh mesh to `result`; for a simple stretch, move the vertices beyond a plane. Rebuild it in build123d if the change is bigger.
+- Keep scripts short: no comments except on the sizes at the top, and nothing the part doesn't need.
 - Print what you need to know: print output comes back to you.
 - If a fillet or chamfer fails, make it smaller or pick its edges more narrowly.
 
@@ -47,6 +50,14 @@ TOOLS = [
     {"name": "build_model", "description": "Run a complete script and save its `result` as the next version, which appears in the person's viewer at once. Returns measurements, print output and a picture from four sides, or the error.",
      "input_schema": {"type": "object", "properties": {"summary": {"type": "string", "description": "What this version is or what changed, in at most six plain words. Shown on its button."}, "code": CODE},
                       "required": ["summary", "code"], "additionalProperties": False}},
+    {"name": "edit_model", "description": "Change a script by replacing pieces of it, then build and save it like build_model. Much quicker than sending the whole script again.",
+     "input_schema": {"type": "object", "properties": {
+         "summary": {"type": "string", "description": "What changed, in at most six plain words. Shown on its button."},
+         "version": {"type": "integer", "description": "The version to start from. Leave it out to continue from the last script you built or edited, even if it failed."},
+         "edits": {"type": "array", "description": "Applied in order.", "items": {"type": "object", "properties": {
+             "old": {"type": "string", "description": "Exact text to replace. It must occur exactly once in the script."}, "new": {"type": "string"}},
+             "required": ["old", "new"], "additionalProperties": False}}},
+      "required": ["summary", "edits"], "additionalProperties": False}},
     {"name": "run_script", "description": "Run a script without saving a version, for example to measure an attached file. Returns what it prints.",
      "input_schema": {"type": "object", "properties": {"code": CODE}, "required": ["code"], "additionalProperties": False}},
     {"name": "view_version", "description": "Get an earlier version's script, measurements and picture.",
@@ -56,6 +67,31 @@ for t in TOOLS:
     t["eager_input_streaming"] = True
 
 client = anthropic.AsyncAnthropic()
+
+
+def setup(d):
+    """The instructions, tools and model a design started with. Claude's thinking is tied to them, so a
+    design keeps its own for good, and changes here or in .env apply to new designs only."""
+    p = d.dir / "setup.json"
+    if not p.exists():
+        first = json.loads((Path(__file__).parent / "first_setup.json").read_text())   # for designs older than setup.json
+        s = first if d.api else {"system": SYSTEM, "tools": TOOLS}
+        p.write_text(json.dumps(s | {"model": MODEL, "effort": EFFORT}))
+    return json.loads(p.read_text())
+
+
+def edited(script, edits):
+    """The script with the edits applied, or a ValueError that tells Claude what to correct."""
+    if not isinstance(edits, list) or not edits:
+        raise ValueError("Send at least one edit.")
+    for i, e in enumerate(edits, 1):
+        if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not isinstance(e.get("new"), str) or not e["old"]:
+            raise ValueError(f"Edit {i} needs `old` and `new`, both text.")
+        n = script.count(e["old"])
+        if n != 1:
+            raise ValueError(f"Nothing was changed: `old` in edit {i} occurs {n} times in the script, not once." + (" Use view_version to see the script." if not n else " Include more of the text around it."))
+        script = script.replace(e["old"], e["new"])
+    return script
 
 
 async def worker(path, job=None):
@@ -81,6 +117,16 @@ def figures(s):
 
 
 async def run_tool(d, name, args):
+    if name == "edit_model" and isinstance(args, dict):
+        try:
+            base = d.draft if args.get("version") is None else (d.version(args["version"]) / "model.py").read_text()
+            if not base:
+                raise ValueError("There is no script to edit yet. Use build_model.")
+            args = {"summary": args.get("summary"), "code": edited(base, args.get("edits"))}; name = "build_model"
+        except KeyError:
+            return "There is no such version.", True
+        except ValueError as e:
+            return str(e), True
     ok = isinstance(args, dict) and (isinstance(args.get("version"), int) if name == "view_version" else isinstance(args.get("code"), str))
     if not ok or (name == "build_model" and not isinstance(args.get("summary"), str)):
         return "Invalid input. Send every required field, complete.", True
@@ -91,6 +137,8 @@ async def run_tool(d, name, args):
             return "There is no such version.", True
         stats = next(x["stats"] for x in d.state["versions"] if x["n"] == args["version"])
         return [text(f"{figures(stats)}\n\n{(v / 'model.py').read_text()}"), image(v / "preview.png", "image/png")], False
+    if name == "build_model":
+        d.draft = args["code"]
     d.status("Building the model" if name == "build_model" else "Checking measurements")
     job = {"code": args["code"], "inputs": {n: b64(p) for n, p in d.input_files().items()}, "script_only": name == "run_script"}
     r = await worker("/build", job)
@@ -110,21 +158,23 @@ async def run_tool(d, name, args):
     return [text(out), image(v / "preview.png", "image/png")], False
 
 
-def add_cost(d, u):
-    p = PRICES.get(MODEL)
+def add_cost(d, u, model):
+    p = PRICES.get(model)
     wrote, read = u.cache_creation_input_tokens or 0, u.cache_read_input_tokens or 0
     d.state["tokens"] += u.input_tokens + wrote + read + u.output_tokens
-    if p:
-        d.state["cost"] += (u.input_tokens * p[0] + wrote * p[0] * 1.25 + read * p[2] + u.output_tokens * p[1]) / 1e6
+    cost = (u.input_tokens * p[0] + wrote * p[0] * 1.25 + read * p[2] + u.output_tokens * p[1]) / 1e6 if p else 0
+    d.state["cost"] += cost
+    # For `docker compose logs app`: shows where the money goes. No names and nothing from the chat.
+    print(f"usage design={d.state['id']} model={model} new={u.input_tokens} stored={wrote} reused={read} written={u.output_tokens} cost=${cost:.4f}", flush=True)
     d.send("cost", cost=d.state["cost"], tokens=d.state["tokens"])
 
 
-async def ask_claude(d):
+async def ask_claude(d, s):
     """One request. Shows text as it arrives and returns the finished message."""
     d.live["text"] = ""
     async with client.beta.messages.stream(
-        model=MODEL, max_tokens=64000, system=SYSTEM, tools=TOOLS, messages=d.api,
-        thinking={"type": "adaptive"}, output_config={"effort": EFFORT}, cache_control={"type": "ephemeral"},
+        model=s["model"], max_tokens=64000, system=s["system"], tools=s["tools"], messages=d.api,
+        thinking={"type": "adaptive"}, output_config={"effort": s["effort"]}, cache_control={"type": "ephemeral"},
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
     ) as stream:
         async for e in stream:
@@ -142,22 +192,23 @@ async def turn(d, content):
     The history only ever grows, because Claude's thinking is tied to what came before it. A tool call
     is added together with its results, so stopping halfway never leaves one unanswered.
     """
+    s = setup(d); first = kept = d.draft
     start = len(d.api); d.api.append({"role": "user", "content": content}); d.save()
     error, bad_json = None, 0
     try:
         for _ in range(MAX_STEPS):
             d.status("Thinking")
             try:
-                msg = await ask_claude(d)
+                msg = await ask_claude(d, s)
             except ValueError:   # a tool call whose JSON can't be read; nothing was added, so just ask again
                 bad_json += 1
                 if bad_json > 2:
                     raise
                 continue
-            add_cost(d, msg.usage)
+            add_cost(d, msg.usage, s["model"])
             said = "".join(b.text for b in msg.content if b.type == "text").strip()
             if msg.stop_reason not in ("end_turn", "tool_use"):
-                del d.api[start:]
+                del d.api[start:]; kept = first
                 error = {"refusal": "Claude declined that request. Try describing it differently.",
                          "max_tokens": "That answer got too long and was cut off. Try asking for less at once."}.get(
                              msg.stop_reason, f"Claude stopped early ({msg.stop_reason}). Please try again.")
@@ -173,7 +224,7 @@ async def turn(d, content):
                 if b.type == "tool_use":
                     out, failed = await run_tool(d, b.name, b.input)
                     results.append({"type": "tool_result", "tool_use_id": b.id, "content": out, "is_error": failed})
-            d.api += [reply, {"role": "user", "content": results}]; d.save()
+            d.api += [reply, {"role": "user", "content": results}]; kept = d.draft; d.save()
         else:
             error = "This took a lot of steps, so I paused. Say \"continue\" to go on."
     except asyncio.CancelledError:
@@ -191,7 +242,8 @@ async def turn(d, content):
     except Exception as e:
         error = f"Something went wrong on the server: {type(e).__name__}: {e}"
     finally:
+        d.draft = kept   # what the kept part of the chat last built, not a call that was stopped
         d.task = None; d.live.update(status="", text="")
         if error:
             d.say({"role": "error", "text": error})
-        d.save(); d.send("done")
+        d.save(); d.keep_draft(); d.send("done")
