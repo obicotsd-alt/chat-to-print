@@ -12,7 +12,8 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/venv/bin:/usr/local/sbin:
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv fonts-dejavu-core \
     libgtk-3-0t64 libwebkit2gtk-4.1-0 libgl1 libegl1 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0 libdw1t64 libatomic1 libsecret-1-0 \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir build123d==0.15.0 trimesh==5.2.6 numpy==2.5.5 scipy==1.18.1 pillow==13.0.0
+RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir build123d==0.15.0 trimesh==5.2.6 numpy==2.5.5 scipy==1.18.1 pillow==13.0.0 \
+    networkx==3.7 manifold3d==4.0.0 fast-simplification==0.2.0
 COPY --from=studio /opt/bambu-studio /opt/bambu-studio
 WORKDIR /srv
 COPY *.py ./

@@ -2,7 +2,7 @@
 
 Describe a part in a chat, watch it appear in 3D, measure it, ask for changes, then slice it for a Bambu Lab printer. It runs in Docker on your own server, and works from any phone or computer on your network.
 
-- **Chat:** say what you want, or attach a photo with a measurement in it, or an STL or STEP file to change.
+- **Chat:** say what you want, or attach a photo with a measurement in it, or a 3D model to change, use as a starting point or fit something to (3MF, STL, STEP, OBJ, PLY, OFF, GLB).
 - **Versions:** every change is kept as a button under the model. Open an old one and carry on from there.
 - **Measure:** pick corners, edges, circles and faces for lengths, diameters, areas, distances and angles. What you pick also goes along with your next message, so "make this hole 6 mm" works.
 - **Slice & print:** Bambu Studio's own slicer runs on the server. *Print* opens the sliced file in Bambu Studio on your computer, and you press Print there, so Bambu Cloud and Bambu Handy keep working as usual.

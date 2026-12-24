@@ -20,12 +20,18 @@ def plan(messages):
         if last[0]["is_error"]:
             return [("tool", "edit_model", {"summary": "Mounting plate", "edits": [{"old": "Hole(HOLE / 0)", "new": "Hole(HOLE / 2)"}]})]
         assert any(b["type"] == "image" for b in last[0]["content"]), "no picture of the model"
+        if "models" in str(last[0]["content"]) or "slot" in str(messages[-3]["content"][-1].get("text")):
+            return [("text", "The slot is in.")]
         return [("text", "Here is a **60 mm plate** with two holes:\n- 10 mm holes\n- 30 mm apart")]
     said = last[-1]["text"]
     if "longer" in said:
         return [("text", "Making it longer."), ("tool", "edit_model", {"summary": "Longer, 80 mm", "version": 1, "edits": [{"old": "= 60,", "new": "= 80,"}]})]
     if "slowly" in said:
         return [("tool", "build_model", {"summary": "Never ends", "code": "while True: pass"})]
+    if "slot" in said:
+        assert "inputs/bracket.3mf" in last[0]["text"] and "Size 40.00 x 20.00 x 10.00" in last[1]["text"] and last[2]["type"] == "image", "the model wasn't opened"
+        return [("tool", "edit_model", {"summary": "With a slot", "edits": [{"old": "import load", "new": "import load, cut\nfrom build123d import Box, Pos"},
+                                                                           {"old": 'result = load("inputs/bracket.3mf")', "new": 'result = cut(load("inputs/bracket.3mf"), Pos(20, 0, 5) * Box(10, 6, 20))'}]})]
     if "photo" in said:
         assert last[0]["type"] == "image", "the photo is missing"
         return [("text", "I can see the photo.")]

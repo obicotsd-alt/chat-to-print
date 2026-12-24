@@ -16,6 +16,7 @@ register_heif_opener()
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 if len(PASSWORD) < 8:
     raise SystemExit("Set APP_PASSWORD in .env to at least 8 characters.")
+MODELS = (".stl", ".3mf", ".step", ".stp", ".obj", ".ply", ".off", ".glb")
 SECRET = secret() + PASSWORD.encode()   # changing the password signs everyone out
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = 50 << 20
@@ -124,13 +125,16 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, f"{f.filename} is over 50 MB.")
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(f.filename or "file"))[-80:].lstrip(".")
-        if name.lower().endswith((".stl", ".step", ".stp")):
-            (d.dir / "inputs" / name).write_bytes(data); models.append(name); notes.append(f"Attached model file: inputs/{name}")
+        if name.lower().endswith(MODELS):
+            stem, end = os.path.splitext(name); k = 2   # older versions still need a file with the same name
+            while (d.dir / "inputs" / name).exists():
+                name = f"{stem}-{k}{end}"; k += 1
+            (d.dir / "inputs" / name).write_bytes(data); models.append(name)
         else:
             try:
                 photos.append(await asyncio.to_thread(save_photo, d, data))
             except Exception:
-                raise HTTPException(415, f"Can't open {f.filename}. Use a photo, STL or STEP file.")
+                raise HTTPException(415, f"Can't open {f.filename}. Use a photo, or a model saved as 3MF, STL, STEP, OBJ, PLY, OFF or GLB.")
             content.append(agent.image(d.dir / "photos" / photos[-1], "image/jpeg"))
     c = json.loads(context); picked = [str(s)[:300] for s in c.get("selection", [])][:2]
     if isinstance(c.get("version"), int):
@@ -142,7 +146,7 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
     if not d.state["chat"] and text:
         d.state["name"] = text.splitlines()[0][:60]; d.send("name", name=d.state["name"])
     # Set before anything else can run, so two messages can't start together.
-    d.task = asyncio.create_task(agent.turn(d, content))
+    d.task = asyncio.create_task(agent.turn(d, content, models))
     d.say({"role": "user", "text": text, "photos": photos, "models": models, "selection": picked})
     return {"ok": True}
 

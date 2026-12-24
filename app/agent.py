@@ -1,5 +1,5 @@
 """The chat: sends the conversation to Claude and runs the tools it asks for."""
-import asyncio, base64, json, os, time, urllib.request
+import asyncio, base64, json, os, re, time, urllib.request
 from pathlib import Path
 
 import anthropic
@@ -25,10 +25,15 @@ SYSTEM = """You design 3D-printable parts in a chat. The person sees your latest
 
 # Script rules
 - Use build123d, in millimetres, with the main sizes as named variables at the top. Assign the finished part to `result` (a Part, a builder, or a list of solids). numpy and trimesh are available. There is no internet.
-- Attached model files are in `inputs/`. Load STEP with import_step. Load STL with `trimesh.load("inputs/x.stl", force="mesh")` and assign a trimesh mesh to `result`; for a simple stretch, move the vertices beyond a plane. Rebuild it in build123d if the change is bigger.
+- Attached model files are in `inputs/`. `from models import load, cut, join, to_mesh` opens them: `load("inputs/x.3mf")` gives a trimesh mesh, or for STEP an exact build123d shape. `cut(mesh, *tools)` and `join(mesh, *others)` take meshes and build123d shapes and give a mesh. To stretch a mesh, move the vertices beyond a plane.
 - Keep scripts short: no comments except on the sizes at the top, and nothing the part doesn't need.
 - Print what you need to know: print output comes back to you.
 - If a fillet or chamfer fails, make it smaller or pick its edges more narrowly.
+
+# Attached models
+- An attached 3D file has already been opened, measured and saved as a version, so they see it. Use the picture and figures you got instead of loading it again to look.
+- Work out what they want it for. To change it, start from it and leave the rest untouched. To make something similar, design a new part in build123d that takes its idea, proportions or key sizes. To make something that fits it, measure the places that touch and add clearance. If their message doesn't say, ask, and suggest what you could do.
+- A mesh can be cut, joined, scaled and stretched well. For bigger changes, or if it has gaps, rebuild it in build123d and say so.
 
 # Printing rules
 The printer is a Bambu Lab P1S with a 0.4 mm nozzle and a 256 mm cube of space, usually with PLA at 0.2 mm layers.
@@ -146,16 +151,39 @@ async def run_tool(d, name, args):
         return r["log"], True
     if name == "run_script":
         return r["log"] or "It ran and printed nothing.", False
+    return save_version(d, args["code"], args["summary"], r), False
+
+
+def save_version(d, code, summary, r):
+    """Keeps a finished build as the next version and returns what Claude should see of it."""
     n = len(d.state["versions"]) + 1; v = d.dir / f"v{n}"; v.mkdir(exist_ok=True)
-    (v / "model.py").write_text(args["code"])
+    (v / "model.py").write_text(code)
     for f, data in r["files"].items():
         (v / f).write_bytes(base64.b64decode(data))
     stats = json.loads((v / "view.json").read_text())["stats"]
-    info = {"n": n, "summary": args["summary"][:60], "stats": stats, "step": (v / "model.step").exists(), "created": time.time()}
+    info = {"n": n, "summary": summary[:60], "stats": stats, "step": (v / "model.step").exists(), "created": time.time()}
     d.state["versions"].append(info); d.send("version", version=info)
     d.say({"role": "build", "n": n, "text": info["summary"]})
     out = f"Saved as version {n}. {figures(stats)}" + (f"\nPrinted:\n{r['log']}" if r["log"] else "")
-    return [text(out), image(v / "preview.png", "image/png")], False
+    return [text(out), image(v / "preview.png", "image/png")]
+
+
+async def open_model(d, name):
+    """Opens an attached model as a version, so the person sees it at once and Claude needn't spend a step on it."""
+    d.status("Opening your file"); code = f'from models import load\n\nresult = load("inputs/{name}")\n'
+    r = await worker("/build", {"code": code, "inputs": {name: b64(d.dir / "inputs" / name)}})
+    if not r["ok"]:
+        (d.dir / "inputs" / name).unlink(missing_ok=True)
+        why = [l for l in r["log"].splitlines() if l.strip()][-1:] or ["it couldn't be read."]
+        raise CantOpen(f"Couldn't open {name}: {re.sub(r'^[A-Za-z_.]*(Error|Exception): ', '', why[0])}")
+    d.draft = code
+    note = (f"[Note from the app]\nAttached model file: inputs/{name}. It was opened with this script:\n{code}"
+            "(`models` also has cut(mesh, *tools) and join(mesh, *others), which take meshes and build123d shapes and give a mesh, and to_mesh(shape).)")
+    return [text(note)] + save_version(d, code, f"Your file: {name}", r)
+
+
+class CantOpen(Exception):
+    pass
 
 
 def add_cost(d, u, model):
@@ -186,16 +214,19 @@ async def ask_claude(d, s):
         return await stream.get_final_message()
 
 
-async def turn(d, content):
+async def turn(d, content, models=()):
     """Handles one message from the person, until Claude has nothing more to do.
 
     The history only ever grows, because Claude's thinking is tied to what came before it. A tool call
     is added together with its results, so stopping halfway never leaves one unanswered.
     """
     s = setup(d); first = kept = d.draft
-    start = len(d.api); d.api.append({"role": "user", "content": content}); d.save()
-    error, bad_json = None, 0
+    start = len(d.api); error, bad_json = None, 0
     try:
+        opened = []
+        for name in models:
+            opened += await open_model(d, name)
+        d.api.append({"role": "user", "content": opened + content}); kept = d.draft; d.save()
         for _ in range(MAX_STEPS):
             d.status("Thinking")
             try:
@@ -229,6 +260,8 @@ async def turn(d, content):
             error = "This took a lot of steps, so I paused. Say \"continue\" to go on."
     except asyncio.CancelledError:
         error = "Stopped."
+    except CantOpen as e:
+        error = str(e)
     except anthropic.AuthenticationError:
         error = "Claude didn't accept the API key. Check ANTHROPIC_API_KEY in the .env file on the server, then restart."
     except anthropic.PermissionDeniedError:

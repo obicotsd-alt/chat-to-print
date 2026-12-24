@@ -82,15 +82,21 @@ def from_brep(shape):
 
 
 def from_mesh(m):
+    import trimesh
     """An STL has no exact geometry, so flat areas become faces and sharp creases become edges."""
     label = np.full(len(m.faces), -1); faces = []
     for group, n, area in sorted(zip(m.facets, m.facets_normal, m.facets_area), key=lambda g: -g[2]):
         c = np.average(m.triangles_center[group], axis=0, weights=m.area_faces[group])
         label[group] = len(faces)
         faces.append({"type": "PLANE", "area": r(area, 3), "center": arr(c), "normal": arr(n)})
-    for i in np.flatnonzero(label < 0):
-        label[i] = len(faces)
-        faces.append({"type": "PLANE", "area": r(m.area_faces[i], 3), "center": arr(m.triangles_center[i]), "normal": arr(m.face_normals[i])})
+    # What's left curves. Triangles that meet smoothly make one curved face.
+    smooth = m.face_adjacency[(m.face_adjacency_angles <= np.radians(20)) & (label[m.face_adjacency] < 0).all(1)]
+    patch = trimesh.graph.connected_component_labels(smooth, node_count=len(m.faces)); rest = np.flatnonzero(label < 0)
+    order = rest[np.argsort(patch[rest], kind="stable")]
+    for group in np.split(order, np.flatnonzero(np.diff(patch[order])) + 1) if len(order) else []:
+        label[group] = len(faces); area = m.area_faces[group]; info = {"area": r(area.sum(), 3)}
+        c = arr(np.average(m.triangles_center[group], axis=0, weights=np.maximum(area, 1e-12)))
+        faces.append(info | ({"type": "PLANE", "center": c, "normal": arr(m.face_normals[group[0]])} if len(group) == 1 else {"type": "MESH", "center": c}))
     sharp = m.face_adjacency_edges[m.face_adjacency_angles > np.radians(20)][:20000]
     edges = [{"type": "LINE", "length": r(np.linalg.norm(m.vertices[a] - m.vertices[b])),
               "pts": [arr(m.vertices[a]), arr(m.vertices[b])]} for a, b in sharp]

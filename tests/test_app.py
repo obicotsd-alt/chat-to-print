@@ -1,5 +1,5 @@
 """Uses the running containers the way a person would, in a real browser at computer and phone size."""
-import io, json, re, struct, sys, time, urllib.error, urllib.request, zipfile
+import io, json, re, sys, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -68,10 +68,9 @@ def run(browser):
     page.click("#stop"); expect(page.locator(".error")).to_have_text("Stopped."); expect(page.locator("#status")).to_be_hidden()
     from PIL import Image
     photo = io.BytesIO(); Image.new("RGB", (3000, 2000), "#7a5").save(photo, "JPEG")
-    tri = struct.pack("<80xI", 1) + struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
-    page.set_input_files("#file", [{"name": "door.jpg", "mimeType": "image/jpeg", "buffer": photo.getvalue()}, {"name": "my hook.stl", "mimeType": "model/stl", "buffer": tri}])
+    page.set_input_files("#file", [{"name": "door.jpg", "mimeType": "image/jpeg", "buffer": photo.getvalue()}])
     page.fill("#text", "Use this photo"); page.click("#send"); expect(page.locator(".claude").last).to_have_text("I can see the photo.", timeout=20000)
-    expect(page.locator(".me small").last).to_have_text("my_hook.stl"); expect(page.locator("#status")).to_be_hidden()
+    expect(page.locator("#status")).to_be_hidden()
 
     # A phone, opening the same design.
     phone = browser.new_context(**P.devices["Pixel 7"], storage_state=ctx.storage_state()).new_page(); phone.on("pageerror", lambda e: errors.append(str(e)))
@@ -94,6 +93,23 @@ def run(browser):
     flat.click("#open-designs"); flat.click("#new"); expect(flat.locator("#empty")).to_be_visible(); expect(flat.locator("#flat")).to_be_hidden()
     flat.fill("#text", "A plate with two holes, 30 mm apart"); flat.click("#send"); expect(flat.locator("#flat")).to_be_visible(timeout=60000); expect(flat.locator(".error")).to_have_count(0)
     assert not bad, bad
+
+    # Attach a 3MF: it shows at once as version 1, and Claude changes it. A broken file says so and asks Claude nothing.
+    v = [(x, y, z) for x in (0, 40) for y in (0, 20) for z in (0, 10)]; t = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    xml = ('<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>' + "".join('<vertex x="%d" y="%d" z="%d"/>' % p for p in v)
+           + "</vertices><triangles>" + "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % p for p in t) + '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>')
+    pack = io.BytesIO()
+    with zipfile.ZipFile(pack, "w") as z:
+        z.writestr("3D/3dmodel.model", xml)
+    page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible()
+    page.set_input_files("#file", [{"name": "bracket.3mf", "mimeType": "model/3mf", "buffer": pack.getvalue()}]); page.fill("#text", "Cut a slot in the end of this"); page.click("#send")
+    expect(page.locator("#versions button")).to_have_count(2, timeout=60000); expect(page.locator("#versions button >> nth=0")).to_contain_text("Your file: bracket.3mf")
+    expect(page.locator(".claude").last).to_have_text("The slot is in.", timeout=20000); expect(page.locator("#size")).to_have_text("40.0 × 20.0 × 10.0 mm")
+    page.wait_for_timeout(500); page.screenshot(path=SHOTS / "uploaded.png")
+    asked = len(json.load(urllib.request.urlopen("http://localhost:7000")))
+    page.set_input_files("#file", [{"name": "broken.3mf", "mimeType": "model/3mf", "buffer": b"junk"}]); page.fill("#text", "And this one"); page.click("#send")
+    expect(page.locator(".error")).to_have_text("Couldn't open broken.3mf: This isn't a valid 3MF file.", timeout=20000); expect(page.locator("#status")).to_be_hidden()
+    assert len(json.load(urllib.request.urlopen("http://localhost:7000"))) == asked, "a file that can't be opened still cost a request"
 
 
 with sync_playwright() as P:

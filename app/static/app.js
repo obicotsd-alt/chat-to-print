@@ -59,7 +59,7 @@ const cost = () => { $("#cost").textContent = design.cost ? `About $${design.cos
 function busy(on, text) { $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
 
 // ---- Chat
-function hello() { $("#log").append(el("p", "hello", "Describe a part, with any sizes that matter. You can add a photo with a measurement in it, or an STL or STEP file to change.")); }
+function hello() { $("#log").append(el("p", "hello", "Describe a part, with any sizes that matter. You can add a photo with a measurement in it, or a 3D model (3MF, STL, STEP and others) to change, copy or fit something to.")); }
 function bottom(force) { const l = $("#log"); if (force || l.scrollHeight - l.scrollTop - l.clientHeight < 200) l.scrollTop = l.scrollHeight; }
 
 // Just enough formatting for replies: paragraphs, lists, bold. Built from text nodes, so nothing in a reply runs as HTML.
