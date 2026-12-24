@@ -21,7 +21,10 @@ export class Viewer {
     const grid = new THREE.GridHelper(256, 16, dark ? 0x5a6478 : 0xaab2c0, dark ? 0x343b49 : 0xd9dee7); grid.rotation.x = Math.PI / 2; grid.position.z = -0.05; this.scene.add(grid);
     this.marksGroup = new THREE.Group(); this.scene.add(this.marksGroup);
     this.tag = document.createElement("div"); this.tag.className = "dimension"; this.tag.hidden = true; box.append(this.tag);
-    new ResizeObserver(() => this.resize()).observe(box); this.resize(); this.listen();
+    this.watch = new ResizeObserver(() => this.resize()); this.watch.observe(box); this.resize(); this.listen();
+    // The browser can take 3D graphics away, for example after a graphics driver crash. It often gives them back.
+    this.renderer.domElement.addEventListener("webglcontextlost", () => { this.lost = setTimeout(() => this.onLost?.(), 3000); });
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => { clearTimeout(this.lost); this.draw(); });
   }
 
   resize() {
@@ -52,6 +55,9 @@ export class Viewer {
     this.corners = [...seen.values()].slice(0, 20000);
     geo.computeBoundingBox(); if (!keepCamera) this.fit(); this.draw();
   }
+
+  reset() { if (this.solid) { this.scene.remove(this.solid, this.lines); this.solid = null; } this.clear(); }
+  close() { this.watch.disconnect(); this.controls.dispose(); this.renderer.dispose(); this.renderer.domElement.remove(); this.tag.remove(); }
 
   // Smooth shading inside each face, sharp between faces.
   normals(pos, data) {
@@ -170,4 +176,18 @@ export class Viewer {
     if (this.tag.hidden) return; const s = this.screen(this.tagAt);
     if (s) this.tag.style.transform = `translate(-50%, -50%) translate(${s[0]}px, ${s[1]}px)`;
   }
+}
+
+// Stands in when the browser has no 3D graphics: a picture of the model, and what to do about it.
+export class Flat {
+  constructor(box) {
+    this.flat = true; this.measuring = false; this.solid = null;
+    this.el = document.createElement("div"); this.el.id = "flat"; this.el.hidden = true; this.img = document.createElement("img"); this.img.alt = "The model from four sides";
+    const p = document.createElement("p"); p.textContent = "This browser has turned off 3D graphics, so this is a picture. To rotate and measure, close the browser completely and open it again. You can still chat, slice and print.";
+    this.el.append(p, this.img); box.append(this.el);
+  }
+  show(data, keep, picture) { this.img.src = picture; this.el.hidden = false; }
+  reset() { this.el.hidden = true; }
+  close() { this.el.remove(); }
+  fit() {} mark() {} clear() {}
 }

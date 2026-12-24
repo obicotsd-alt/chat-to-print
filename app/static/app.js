@@ -1,4 +1,4 @@
-import { Viewer } from "./viewer.js";
+import { Flat, Viewer } from "./viewer.js";
 import { compare, describe, readModel } from "./measure.js";
 
 const $ = s => document.querySelector(s);
@@ -25,7 +25,7 @@ $("#login").onsubmit = async e => {
 async function start() {
   const list = await api("designs").catch(() => null); if (!list) return;
   $("#login").hidden = true; $("#app").hidden = false;
-  viewer ??= window.viewer = new Viewer($("#stage"), picked);
+  startViewer();
   const id = location.hash.slice(1);
   open(list.some(d => d.id === id) ? id : list[0]?.id ?? (await post("designs", {})).id);
 }
@@ -111,6 +111,14 @@ $("#composer").onsubmit = async e => {
 $("#stop").onclick = () => post(`designs/${design.id}/stop`, {});
 
 // ---- Versions and the viewer
+function useViewer(v) { viewer?.close(); viewer = window.viewer = v; $("#measure").setAttribute("aria-pressed", false); }
+function startViewer() {
+  if (viewer && !viewer.flat) return;
+  try {
+    const v = new Viewer($("#stage"), picked); useViewer(v);
+    v.onLost = () => { if (viewer !== v) return; useViewer(new Flat($("#stage"))); if (design && shown) show(shown); };
+  } catch (err) { console.warn("No 3D graphics:", err.message); if (!viewer) useViewer(new Flat($("#stage"))); }
+}
 function drawVersions() {
   $("#versions").replaceChildren(...design.versions.map(v => {
     const b = el("button"), i = el("img"), t = el("div"); i.src = `/api/designs/${design.id}/v/${v.n}/thumb.png`; i.alt = "";
@@ -118,13 +126,15 @@ function drawVersions() {
   }));
   $("#versions [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); $("#slice").disabled = !shown;
 }
-function clearView() { shown = 0; $("#empty").hidden = false; $("#tools").hidden = $("#panel").hidden = $("#info").hidden = true; if (viewer.solid) { viewer.scene.remove(viewer.solid, viewer.lines); viewer.solid = null; } picks = []; viewer.clear(); drawVersions(); }
+function clearView() { shown = 0; $("#empty").hidden = false; $("#tools").hidden = $("#panel").hidden = $("#info").hidden = true; picks = []; viewer.reset(); drawVersions(); }
 async function show(n) {
   const keep = shown > 0, id = design.id, turn = ++loading; shown = n; drawVersions();
   let data; try { data = readModel(await api(`designs/${id}/v/${n}/view.json`, { text: true })); }
   catch (err) { console.error(err); if (turn === loading && design?.id === id) { add({ role: "error", text: `Version ${n} couldn't be shown: ${err.message}` }); bottom(true); } return; }
   if (turn !== loading || design?.id !== id) return;   // something newer was opened meanwhile
-  $("#empty").hidden = true; $("#tools").hidden = $("#info").hidden = false; $("#panel").hidden = !viewer.measuring; picks = []; viewer.show(data, keep); drawPicks();
+  if (viewer.flat) startViewer();   // 3D graphics may be back by now
+  $("#empty").hidden = true; $("#info").hidden = false; $("#tools").hidden = !!viewer.flat; $("#panel").hidden = !viewer.measuring; picks = [];
+  viewer.show(data, keep && !!viewer.solid, `/api/designs/${id}/v/${n}/preview.png`); drawPicks();
   const s = data.stats; $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${s.fits_bed ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;
   const link = (name, label) => { const a = el("a", "", label); a.href = `/api/designs/${id}/v/${n}/${name}`; a.download = ""; return a; };
   $("#files").replaceChildren(link("model.stl", "STL"), ...(design.versions.find(v => v.n === n)?.step ? [link("model.step", "STEP")] : []));

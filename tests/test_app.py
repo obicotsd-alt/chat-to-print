@@ -83,6 +83,18 @@ def run(browser):
     phone.tap("#slice"); expect(phone.locator("[name=filament]")).to_have_value("Generic PLA"); phone.screenshot(path=SHOTS / "phone-slice.png")
     assert not errors, errors
 
+    # The browser takes 3D graphics away, then a browser that never had them: a picture instead, and the chat still works.
+    page.reload(); expect(page.locator("#size")).to_contain_text("80.0"); page.evaluate("() => { const g = viewer.renderer.getContext(); g.getExtension('WEBGL_lose_context').loseContext(); }")
+    expect(page.locator("#flat")).to_be_visible(timeout=8000)
+    off = browser.new_context(viewport={"width": 1360, "height": 850}, storage_state=ctx.storage_state())
+    off.add_init_script("const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : get.call(this, t, ...a); };")
+    flat = off.new_page(); bad = []; flat.on("pageerror", lambda e: bad.append(str(e))); flat.goto(page.url)
+    expect(flat.locator("#flat")).to_be_visible(timeout=20000); expect(flat.locator("#size")).to_contain_text("80.0"); expect(flat.locator("#tools")).to_be_hidden()
+    assert flat.evaluate("() => document.querySelector('#flat img').decode().then(() => true)"); flat.screenshot(path=SHOTS / "no-3d.png")
+    flat.click("#open-designs"); flat.click("#new"); expect(flat.locator("#empty")).to_be_visible(); expect(flat.locator("#flat")).to_be_hidden()
+    flat.fill("#text", "A plate with two holes, 30 mm apart"); flat.click("#send"); expect(flat.locator("#flat")).to_be_visible(timeout=60000); expect(flat.locator(".error")).to_have_count(0)
+    assert not bad, bad
+
 
 with sync_playwright() as P:
     b = P.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
