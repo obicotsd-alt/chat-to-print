@@ -13,6 +13,38 @@ xyz = lambda v: [r(v.X), r(v.Y), r(v.Z)]
 arr = lambda v: [r(x) for x in v]
 
 
+finite = lambda v: bool(np.isfinite(np.array(v, dtype=float)).all())
+
+
+def details(info, measure):
+    """Adds the exact measurements. Odd surfaces can lack one; they stay visible, just without it."""
+    try:
+        extra = measure()
+        if all(finite(v) for v in extra.values()):
+            info.update(extra)
+            return
+    except Exception:
+        pass
+    info["type"] = "OTHER"
+
+
+def face_details(f):
+    from build123d import GeomType
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    if f.geom_type == GeomType.PLANE:
+        return {"normal": xyz(f.normal_at())}
+    if f.geom_type == GeomType.CYLINDER:
+        c = BRepAdaptor_Surface(f.wrapped).Cylinder(); p, d = c.Axis().Location(), c.Axis().Direction()
+        # A hole's surface normal points at its axis, a boss's points away from it.
+        on = f.position_at(.5, .5); q, n = np.array(xyz(on)), np.array(xyz(f.normal_at(on)))
+        o, a = np.array((p.X(), p.Y(), p.Z())), np.array((d.X(), d.Y(), d.Z()))
+        return {"radius": r(c.Radius()), "axis": arr(a), "axis_point": arr(o), "hole": bool(n @ (q - o - a * (a @ (q - o))) < 0)}
+    if f.geom_type == GeomType.SPHERE:
+        c = BRepAdaptor_Surface(f.wrapped).Sphere(); p = c.Location()
+        return {"radius": r(c.Radius()), "center": arr((p.X(), p.Y(), p.Z()))}
+    return {}
+
+
 def from_brep(shape):
     """Triangles tagged by face, and edges with their exact geometry, for measuring in the browser."""
     from build123d import GeomType
@@ -23,27 +55,28 @@ def from_brep(shape):
         for t in tris:
             pos.extend(v[k] for k in t)
             tri_face.append(i)
-        info = {"type": f.geom_type.name, "area": r(f.area, 3), "center": xyz(f.center())}
-        if f.geom_type == GeomType.PLANE:
-            info["normal"] = xyz(f.normal_at())
-        elif f.geom_type == GeomType.CYLINDER:
-            c = f.geom_adaptor().Cylinder(); p, d = c.Axis().Location(), c.Axis().Direction()
-            info.update(radius=r(c.Radius()), axis=arr((d.X(), d.Y(), d.Z())), axis_point=arr((p.X(), p.Y(), p.Z())))
-            # A hole's surface normal points at its axis, a boss's points away from it.
-            on = f.position_at(.5, .5); q, n = np.array(xyz(on)), np.array(xyz(f.normal_at(on)))
-            o, d = np.array(info["axis_point"]), np.array(info["axis"])
-            info["hole"] = bool(n @ (q - o - d * (d @ (q - o))) < 0)
-        elif f.geom_type == GeomType.SPHERE:
-            c = f.geom_adaptor().Sphere(); p = c.Location()
-            info.update(radius=r(c.Radius()), center=arr((p.X(), p.Y(), p.Z())))
+        if not v or not tris:
+            faces.append({"type": "OTHER", "area": 0, "center": [0, 0, 0]})
+            continue
+        # From the triangles if the exact values can't be computed.
+        t = np.array(v)[np.array(tris)]; area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2
+        info = {"type": f.geom_type.name, "area": r(area, 3), "center": arr(t.mean((0, 1)))}
+        for k, get in (("area", lambda: r(f.area, 3)), ("center", lambda: xyz(f.center()))):
+            try:
+                info[k] = get() if finite(get()) else info[k]
+            except Exception:
+                pass
+        details(info, lambda: face_details(f))
         faces.append(info)
     for e in shape.edges():
-        if e.length < 1e-6:
+        if not e.length >= 1e-6:   # also skips one whose length isn't a number
             continue
         n = 1 if e.geom_type == GeomType.LINE else int(np.clip(e.length / .7, 12, 96))
         info = {"type": e.geom_type.name, "length": r(e.length), "pts": [xyz(e.position_at(k / n)) for k in range(n + 1)]}
+        if not finite(info["pts"]):
+            continue
         if e.geom_type == GeomType.CIRCLE:
-            info.update(radius=r(e.radius), center=xyz(e.arc_center), axis=xyz(e.normal()), full=bool(e.is_closed))
+            details(info, lambda: {"radius": r(e.radius), "center": xyz(e.arc_center), "axis": xyz(e.normal()), "full": bool(e.is_closed)})
         edges.append(info)
     return pos, tri_face, faces, edges
 
@@ -143,7 +176,7 @@ def main(work, script_only):
              "bodies": int(mesh.body_count), "fits_bed": bool((mesh.extents <= 256).all()),
              "bed_contact_mm2": r(mesh.area_faces[base].sum(), 1), "steep_overhang_mm2": r(mesh.area_faces[down & ~base].sum(), 1)}
     json.dump({"stats": stats, "positions": [c for p in pos for c in p], "triFace": tri_face, "faces": faces, "edges": edges},
-              open("view.json", "w"), separators=(",", ":"))
+              open("view.json", "w"), separators=(",", ":"), allow_nan=False)
     picture(mesh)
 
 

@@ -1,5 +1,5 @@
 import { Viewer } from "./viewer.js";
-import { compare, describe } from "./measure.js";
+import { compare, describe, readModel } from "./measure.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -8,6 +8,7 @@ let design = null, feed = null, viewer = null, shown = 0, picks = [], files = []
 async function api(path, options) {
   const r = await fetch(`/api/${path}`, options);
   if (r.status === 401) { showLogin(); throw new Error("Please sign in."); }
+  if (r.ok && options?.text) return r.text();
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
   return body;
@@ -120,7 +121,8 @@ function drawVersions() {
 function clearView() { shown = 0; $("#empty").hidden = false; $("#tools").hidden = $("#panel").hidden = $("#info").hidden = true; if (viewer.solid) { viewer.scene.remove(viewer.solid, viewer.lines); viewer.solid = null; } picks = []; viewer.clear(); drawVersions(); }
 async function show(n) {
   const keep = shown > 0, id = design.id, turn = ++loading; shown = n; drawVersions();
-  let data; try { data = await api(`designs/${id}/v/${n}/view.json`); } catch (err) { add({ role: "error", text: err.message }); return; }
+  let data; try { data = readModel(await api(`designs/${id}/v/${n}/view.json`, { text: true })); }
+  catch (err) { console.error(err); if (turn === loading && design?.id === id) { add({ role: "error", text: `Version ${n} couldn't be shown: ${err.message}` }); bottom(true); } return; }
   if (turn !== loading || design?.id !== id) return;   // something newer was opened meanwhile
   $("#empty").hidden = true; $("#tools").hidden = $("#info").hidden = false; $("#panel").hidden = !viewer.measuring; picks = []; viewer.show(data, keep); drawPicks();
   const s = data.stats; $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${s.fits_bed ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;

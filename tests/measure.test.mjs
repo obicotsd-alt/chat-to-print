@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compare, describe } from "../app/static/measure.js";
+import { compare, describe, readModel } from "../app/static/measure.js";
 
 const point = (...p) => ({ kind: "point", p });
 const edge = (a, b) => ({ kind: "edge", e: { type: "LINE", length: Math.hypot(...a.map((v, i) => v - b[i])), pts: [a, b] } });
@@ -20,3 +20,8 @@ test("hole to wall", () => assert.equal(get(hole([15, 0, 0], 5), flat([30, 0, 0]
 test("crossing edges", () => { assert.equal(get(edge([0, 0, 0], [10, 0, 0]), edge([0, 0, 4], [0, 10, 4]), "Between the lines"), "4.00 mm"); assert.equal(get(edge([0, 0, 0], [10, 0, 0]), edge([0, 0, 4], [0, 10, 4]), "Angle"), "90.0° (90.0°)"); });
 test("freeform faces explain themselves", () => assert.ok(compare(point(0, 0, 0), { kind: "face", f: { type: "BSPLINE" } }).note));
 test("hole size", () => assert.equal(describe(hole([0, 0, 0], 2.5)).rows[0][1], "5.00 mm"));
+test("a file with missing numbers still opens", () => {
+  const m = readModel('{"positions":[0,0,0,1,0,0,0,1,0],"triFace":[0],"faces":[{"type":"CYLINDER","area":NaN,"radius":-Infinity,"center":[NaN,0,0]}],"edges":[{"type":"CIRCLE","length":NaN,"radius":NaN,"pts":[[0,0,0],[3,4,0]]},{"type":"LINE","length":1,"pts":[[0,0,0],[NaN,0,0]]}]}');
+  assert.equal(m.edges.length, 1); assert.equal(describe({ kind: "edge", e: m.edges[0] }).rows[0][1], "5.00 mm"); assert.equal(describe({ kind: "face", f: m.faces[0] }).title, "Curved face");
+});
+test("an empty file is an error", () => assert.throws(() => readModel("{}"), /empty/));

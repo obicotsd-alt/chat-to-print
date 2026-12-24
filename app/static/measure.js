@@ -10,6 +10,18 @@ const mm = v => `${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)} mm`;
 const deg = v => `${v.toFixed(1)}°`;
 const at = p => p.map(v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2)).join(", ");
 
+// Reads view.json. Python can write NaN, which browsers reject along with the whole file, so a
+// face or edge with a missing number becomes one that can be seen but not fully measured.
+export function readModel(text) {
+  const data = JSON.parse(text.replace(/-?\bInfinity\b|\bNaN\b/g, "null")), bad = v => v === null || (Array.isArray(v) && v.some(bad));
+  if (!data.triFace?.length || !data.positions?.length) throw new Error("The model file is empty.");
+  data.edges = data.edges.filter(e => e.pts.length > 1 && !bad(e.pts));
+  for (const x of [...data.faces, ...data.edges]) if (Object.values(x).some(bad)) x.type = "OTHER";
+  for (const f of data.faces) { f.area ??= 0; if (bad(f.center)) f.center = [0, 0, 0]; }
+  for (const e of data.edges) e.length ??= e.pts.reduce((s, p, i) => s + (i ? dist(p, e.pts[i - 1]) : 0), 0);
+  return data;
+}
+
 // A pick is {kind: "point", p}, {kind: "edge", e} or {kind: "face", f}, with e and f from view.json.
 export function describe(pick) {
   if (pick.kind === "point") return { title: "Point", rows: [["Position", at(pick.p)]], text: `point at (${at(pick.p)})` };
