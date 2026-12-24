@@ -1,5 +1,5 @@
 // The 3D view: shows one version, and lets people pick points, edges and faces on it.
-import * as THREE from "./vendor/three.module.min.js";
+import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 
 const COLORS = [0xff7a1a, 0x12a594];

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
@@ -20,6 +21,7 @@ STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = 50 << 20
 fails = {}
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=2000)
 sign = lambda s: hmac.new(SECRET, s.encode(), hashlib.sha256).hexdigest()
 
 
