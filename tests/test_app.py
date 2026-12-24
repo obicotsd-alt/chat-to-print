@@ -83,9 +83,9 @@ def run(browser):
     phone.tap("#slice"); expect(phone.locator("[name=filament]")).to_have_value("Generic PLA"); phone.screenshot(path=SHOTS / "phone-slice.png")
     assert not errors, errors
 
-    # The browser takes 3D graphics away, then a browser that never had them: a picture instead, and the chat still works.
-    page.reload(); expect(page.locator("#size")).to_contain_text("80.0"); page.evaluate("() => { const g = viewer.renderer.getContext(); g.getExtension('WEBGL_lose_context').loseContext(); }")
-    expect(page.locator("#flat")).to_be_visible(timeout=8000)
+    # The browser takes 3D graphics away: the viewer restarts. A browser without any: a picture instead, and the chat still works.
+    page.reload(); expect(page.locator("#size")).to_contain_text("80.0"); page.evaluate("() => { window.old3d = viewer; const g = viewer.renderer.getContext(); g.getExtension('WEBGL_lose_context').loseContext(); }")
+    page.wait_for_function("() => old3d !== viewer && viewer.solid && !viewer.renderer.getContext().isContextLost()", timeout=10000); expect(page.locator("#flat")).to_have_count(0)
     off = browser.new_context(viewport={"width": 1360, "height": 850}, storage_state=ctx.storage_state())
     off.add_init_script("const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : get.call(this, t, ...a); };")
     flat = off.new_page(); bad = []; flat.on("pageerror", lambda e: bad.append(str(e))); flat.goto(page.url)
