@@ -112,8 +112,8 @@ $("#stop").onclick = () => post(`designs/${design.id}/stop`, {});
 // ---- Versions and the viewer
 function drawVersions() {
   $("#versions").replaceChildren(...design.versions.map(v => {
-    const b = el("button"), i = el("img"), t = el("span"); i.src = `/api/designs/${design.id}/v/${v.n}/thumb.png`; i.alt = "";
-    t.append(el("b", "", `Version ${v.n}`), v.summary); b.append(i, t); b.setAttribute("aria-pressed", v.n === shown); b.onclick = () => show(v.n); return b;
+    const b = el("button"), i = el("img"), t = el("div"); i.src = `/api/designs/${design.id}/v/${v.n}/thumb.png`; i.alt = "";
+    t.append(el("b", "", `Version ${v.n}`), el("span", "", v.summary)); b.title = v.summary; b.append(i, t); b.setAttribute("aria-pressed", v.n === shown); b.onclick = () => show(v.n); return b;
   }));
   $("#versions [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); $("#slice").disabled = !shown;
 }

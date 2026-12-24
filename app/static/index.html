@@ -32,12 +32,12 @@
           <button id="measure" aria-pressed="false">Measure</button>
           <button data-view="1,-1.4,0.9">Angled</button><button data-view="0,-1,0.001">Front</button><button data-view="1,0,0.001">Side</button><button data-view="0,-0.001,1">Top</button>
         </div>
-        <div id="panel" hidden>
-          <div id="filters" role="group" aria-label="What to pick">
-            <button data-filter="all" aria-pressed="true">Any</button><button data-filter="point" aria-pressed="false">Point</button><button data-filter="edge" aria-pressed="false">Edge</button><button data-filter="face" aria-pressed="false">Face</button>
-          </div>
-          <div id="readout" aria-live="polite"></div>
+      </div>
+      <div id="panel" hidden>
+        <div id="filters" role="group" aria-label="What to pick">
+          <button data-filter="all" aria-pressed="true">Any</button><button data-filter="point" aria-pressed="false">Point</button><button data-filter="edge" aria-pressed="false">Edge</button><button data-filter="face" aria-pressed="false">Face</button>
         </div>
+        <div id="readout" aria-live="polite"></div>
       </div>
       <div id="info" hidden><span id="size"></span><span id="files"></span></div>
       <nav id="versions" aria-label="Versions"></nav>
@@ -48,7 +48,7 @@
       <div id="chips"></div>
       <form id="composer">
         <label class="attach" title="Add a photo, STL or STEP file"><span aria-hidden="true">+</span><span class="sr">Add a photo or model file</span><input id="file" type="file" multiple accept="image/*,.heic,.heif,.stl,.step,.stp"></label>
-        <textarea id="text" rows="1" placeholder="Describe what you want to make" aria-label="Message"></textarea>
+        <textarea id="text" rows="1" placeholder="Describe your part" aria-label="Message"></textarea>
         <button class="primary" id="send">Send</button>
       </form>
     </section>

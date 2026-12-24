@@ -77,8 +77,9 @@ def run(browser):
     phone = browser.new_context(**P.devices["Pixel 7"], storage_state=ctx.storage_state()).new_page(); phone.on("pageerror", lambda e: errors.append(str(e)))
     phone.goto(page.url); expect(phone.locator("#size")).to_have_text("80.0 × 40.0 × 10.0 mm", timeout=20000); phone.wait_for_timeout(500); phone.screenshot(path=SHOTS / "phone.png")
     assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page is wider than the phone"
-    phone.tap("#measure"); phone.tap("[data-filter=face]"); x, y = phone.evaluate("() => window.viewer.screen([0, 0, 10])"); b = phone.locator("#stage").bounding_box()
+    phone.tap("#measure"); phone.tap("[data-filter=face]"); phone.wait_for_timeout(400); x, y = phone.evaluate("() => window.viewer.screen([0, 0, 10])"); b = phone.locator("#stage").bounding_box()
     phone.touchscreen.tap(b["x"] + x, b["y"] + y); expect(phone.locator("#readout")).to_contain_text("Flat face"); phone.screenshot(path=SHOTS / "phone-measure.png")
+    x, y = phone.evaluate("() => window.viewer.screen([0, -20, 5])"); b = phone.locator("#stage").bounding_box(); phone.touchscreen.tap(b["x"] + x, b["y"] + y); expect(phone.locator("#readout")).to_contain_text("Angle90.0°"); phone.screenshot(path=SHOTS / "phone-two.png")
     phone.tap("#slice"); expect(phone.locator("[name=filament]")).to_have_value("Generic PLA"); phone.screenshot(path=SHOTS / "phone-slice.png")
     assert not errors, errors
 
