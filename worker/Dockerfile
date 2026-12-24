@@ -7,7 +7,7 @@ RUN curl -fsSLo /studio.AppImage "$STUDIO_URL" && echo "$STUDIO_SHA256  /studio.
  && mv squashfs-root bambu-studio && chmod -R a+rX bambu-studio
 
 FROM ubuntu:24.04
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/venv/bin:/usr/local/bin:/usr/bin:/bin
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The graphics libraries are only there because Bambu Studio won't start without them.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv fonts-dejavu-core \
     libgtk-3-0t64 libwebkit2gtk-4.1-0 libgl1 libegl1 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0 libdw1t64 libatomic1 libsecret-1-0 \
