@@ -1,0 +1,43 @@
+name: chat-to-print
+
+services:
+  app:
+    build: ./app
+    restart: unless-stopped
+    ports: ["${PORT:-8080}:8080"]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Set ANTHROPIC_API_KEY in .env}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
+      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-}
+    volumes: ["designs:/data"]
+    networks: [default, sealed]
+    depends_on: { worker: { condition: service_healthy } }
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Runs scripts written by the AI, and the slicer. It has no internet, no secrets and no saved data.
+  worker:
+    build: ./worker
+    restart: unless-stopped
+    init: true
+    environment:
+      PRINTER_PROFILE: ${PRINTER_PROFILE:-}
+      PROCESS_PROFILE: ${PROCESS_PROFILE:-}
+      FILAMENT_PROFILE: ${FILAMENT_PROFILE:-}
+      PLATE: ${PLATE:-}
+    networks: [sealed]
+    read_only: true
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${WORKER_MEMORY:-6g}
+    pids_limit: 512
+
+networks:
+  sealed: { internal: true }
+
+volumes:
+  designs:

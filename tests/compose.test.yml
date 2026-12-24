@@ -1,0 +1,12 @@
+# Adds the stand-in for Claude, so tests need no API key.
+services:
+  app:
+    environment: { ANTHROPIC_BASE_URL: "http://fake:7000" }
+    depends_on: { fake: { condition: service_started } }
+  worker:
+    environment: { BUILD_TIMEOUT: "25" }
+  fake:
+    image: python:3.13-slim
+    command: ["python", "/fake.py"]
+    volumes: ["./tests/fake_claude.py:/fake.py:ro"]
+    ports: ["127.0.0.1:7000:7000"]

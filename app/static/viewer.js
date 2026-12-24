@@ -1,0 +1,173 @@
+// The 3D view: shows one version, and lets people pick points, edges and faces on it.
+import * as THREE from "./vendor/three.module.min.js";
+import { OrbitControls } from "./vendor/OrbitControls.js";
+
+const COLORS = [0xff7a1a, 0x12a594];
+const vec = p => new THREE.Vector3(...p);
+
+export class Viewer {
+  constructor(box, onPick) {
+    this.box = box; this.onPick = onPick; this.filter = "all"; this.measuring = false; this.marks = []; this.model = null;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    box.prepend(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.5, 6000); this.camera.up.set(0, 0, 1); this.camera.position.set(160, -220, 160);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.addEventListener("change", () => this.draw());
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa3b5, 2.1));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(-0.5, 0.7, 1); this.camera.add(sun); this.scene.add(this.camera);
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const grid = new THREE.GridHelper(256, 16, dark ? 0x5a6478 : 0xaab2c0, dark ? 0x343b49 : 0xd9dee7); grid.rotation.x = Math.PI / 2; grid.position.z = -0.05; this.scene.add(grid);
+    this.marksGroup = new THREE.Group(); this.scene.add(this.marksGroup);
+    this.tag = document.createElement("div"); this.tag.className = "dimension"; this.tag.hidden = true; box.append(this.tag);
+    new ResizeObserver(() => this.resize()).observe(box); this.resize(); this.listen();
+  }
+
+  resize() {
+    const w = this.box.clientWidth, h = this.box.clientHeight; if (!w || !h) return;
+    this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.draw();
+  }
+
+  draw() {
+    if (this.queued) return; this.queued = true;
+    requestAnimationFrame(() => { this.queued = false; this.renderer.render(this.scene, this.camera); this.placeTag(); });
+  }
+
+  show(data, keepCamera) {
+    if (this.solid) { this.scene.remove(this.solid, this.lines); this.solid.geometry.dispose(); this.lines.geometry.dispose(); }
+    this.model = data; this.clear();
+    const pos = new Float32Array(data.positions), geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(this.normals(pos, data), 3));
+    this.solid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6f9fd8, roughness: 0.62, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    const seg = []; for (const e of data.edges) for (let i = 1; i < e.pts.length; i++) seg.push(...e.pts[i - 1], ...e.pts[i]);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(seg, 3));
+    this.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1d2a40 }));
+    this.scene.add(this.solid, this.lines);
+    // Corners to snap to: the ends of every edge, and the centers of circles.
+    const seen = new Map(), put = (p, center) => seen.set(p.map(v => v.toFixed(3)).join(), { p, center });
+    for (const e of data.edges) { if (!e.full) { put(e.pts[0]); put(e.pts[e.pts.length - 1]); } }
+    for (const e of data.edges) if (e.type === "CIRCLE") { const k = e.center.map(v => v.toFixed(3)).join(); if (!seen.has(k)) put(e.center, true); }
+    this.corners = [...seen.values()].slice(0, 20000);
+    geo.computeBoundingBox(); if (!keepCamera) this.fit(); this.draw();
+  }
+
+  // Smooth shading inside each face, sharp between faces.
+  normals(pos, data) {
+    const out = new Float32Array(pos.length), sums = new Map(), keys = new Array(pos.length / 3);
+    for (let t = 0; t < data.triFace.length; t++) {
+      const i = t * 9, a = pos.subarray(i, i + 3), b = pos.subarray(i + 3, i + 6), c = pos.subarray(i + 6, i + 9);
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      for (let k = 0; k < 3; k++) {
+        const j = i + k * 3, key = `${data.triFace[t]}|${pos[j]}|${pos[j + 1]}|${pos[j + 2]}`; keys[t * 3 + k] = key;
+        const s = sums.get(key); if (s) { s[0] += n[0]; s[1] += n[1]; s[2] += n[2]; } else sums.set(key, [...n]);
+      }
+    }
+    keys.forEach((k, i) => { const s = sums.get(k), l = Math.hypot(...s) || 1; out.set([s[0] / l, s[1] / l, s[2] / l], i * 3); });
+    return out;
+  }
+
+  fit(dir) {
+    if (!this.solid) return;
+    const box = this.solid.geometry.boundingBox, c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+    const d = dir ? vec(dir) : this.camera.position.clone().sub(this.controls.target).normalize();
+    const angle = Math.min(this.camera.fov, 2 * Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) * 180 / Math.PI);
+    this.controls.target.copy(c); this.camera.position.copy(c).addScaledVector(d.normalize(), r / Math.sin(angle * Math.PI / 360) * 1.08);
+    this.controls.update(); this.draw();
+  }
+
+  listen() {
+    const el = this.renderer.domElement; let down = null;
+    el.addEventListener("pointerdown", e => { down = e.isPrimary ? [e.clientX, e.clientY] : null; });
+    el.addEventListener("pointerup", e => {
+      if (!down || !this.measuring || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      down = null; const pick = this.pick(e.clientX, e.clientY, e.pointerType === "touch"); this.onPick(pick);
+    });
+  }
+
+  screen(p) {
+    const v = vec(p).project(this.camera), w = this.box.clientWidth, h = this.box.clientHeight;
+    return v.z > 1 ? null : [(v.x + 1) * w / 2, (1 - v.y) * h / 2];
+  }
+
+  cast(x, y) {
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x / this.box.clientWidth * 2 - 1, 1 - y / this.box.clientHeight * 2), this.camera);
+    return ray.intersectObject(this.solid, false)[0];
+  }
+
+  // True unless the model is in front of p.
+  visible(p) {
+    const s = this.screen(p); if (!s) return false;
+    const hit = this.cast(...s), far = vec(p).distanceTo(this.camera.position);
+    return !hit || hit.distance > far - Math.max(0.15, far * 0.002);
+  }
+
+  pick(clientX, clientY, touch) {
+    if (!this.solid) return null;
+    const r = this.box.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top, grow = touch ? 2 : 1, want = this.filter;
+    if (want === "all" || want === "point") {
+      const near = this.corners.map(c => ({ c, s: this.screen(c.p) })).filter(o => o.s).map(o => ({ ...o, d: Math.hypot(o.s[0] - x, o.s[1] - y) }))
+        .filter(o => o.d < (want === "point" ? 24 : 9) * grow).sort((a, b) => a.d - b.d).slice(0, 12);
+      // A circle's center floats in a hole, so nothing hides it; a corner has to be in view.
+      for (const o of near) if (o.c.center ? want === "point" : this.visible(o.c.p)) return { kind: "point", p: o.c.p };
+      if (want === "point") { const h = this.cast(x, y); return h ? { kind: "point", p: h.point.toArray() } : null; }
+    }
+    if (want === "all" || want === "edge") {
+      const near = [];
+      this.model.edges.forEach((e, i) => {
+        let best = 1e9, spot = null, last = this.screen(e.pts[0]);
+        for (let k = 1; k < e.pts.length; k++) {
+          const s = this.screen(e.pts[k]);
+          if (s && last) {
+            const dx = s[0] - last[0], dy = s[1] - last[1], t = Math.min(1, Math.max(0, ((x - last[0]) * dx + (y - last[1]) * dy) / (dx * dx + dy * dy || 1)));
+            const d = Math.hypot(last[0] + dx * t - x, last[1] + dy * t - y);
+            if (d < best) { best = d; spot = e.pts[k - 1].map((v, j) => v + (e.pts[k][j] - v) * t); }
+          }
+          last = s;
+        }
+        if (best < (want === "edge" ? 20 : 7) * grow) near.push({ i, best, spot });
+      });
+      near.sort((a, b) => a.best - b.best);
+      for (const o of near.slice(0, 12)) if (this.visible(o.spot)) return { kind: "edge", e: this.model.edges[o.i], i: o.i };
+      if (want === "edge") return null;
+    }
+    const hit = this.cast(x, y); if (!hit) return null;
+    const i = this.model.triFace[hit.faceIndex]; return { kind: "face", f: this.model.faces[i], i };
+  }
+
+  clear() { this.marks = []; this.marksGroup.clear(); this.tag.hidden = true; this.draw(); }
+
+  mark(picks, line, label) {
+    this.clear();
+    const size = this.camera.position.distanceTo(this.controls.target) * 0.0045;
+    const paint = c => new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true });
+    const tube = (pts, c, w) => {
+      const path = new THREE.CurvePath(); for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(vec(pts[i - 1]), vec(pts[i])));
+      return new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(1, (pts.length - 1) * 2), w, 8), paint(c));
+    };
+    const ball = (p, c, w) => { const b = new THREE.Mesh(new THREE.SphereGeometry(w, 16, 12), paint(c)); b.position.set(...p); return b; };
+    picks.forEach((k, i) => {
+      const c = COLORS[i];
+      if (k.kind === "point") this.marksGroup.add(ball(k.p, c, size * 2));
+      else if (k.kind === "edge") this.marksGroup.add(tube(k.e.pts, c, size));
+      else {
+        const src = this.model.positions, pts = []; this.model.triFace.forEach((f, t) => { if (f === k.i) for (let j = 0; j < 9; j++) pts.push(src[t * 9 + j]); });
+        const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+        this.marksGroup.add(m);
+      }
+    });
+    if (line && vec(line[0]).distanceTo(vec(line[1])) > 0.01) {
+      this.marksGroup.add(tube(line, 0xd6246e, size * 0.6), ball(line[0], 0xd6246e, size * 1.3), ball(line[1], 0xd6246e, size * 1.3));
+      this.tagAt = line[0].map((v, i) => (v + line[1][i]) / 2); this.tag.textContent = label; this.tag.hidden = false;
+    }
+    this.draw();
+  }
+
+  placeTag() {
+    if (this.tag.hidden) return; const s = this.screen(this.tagAt);
+    if (s) this.tag.style.transform = `translate(-50%, -50%) translate(${s[0]}px, ${s[1]}px)`;
+  }
+}

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Chat to Print</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Chat to Print</h1>
+  <label for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <button class="primary">Sign in</button>
+  <p id="login-error" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <button id="open-designs" aria-haspopup="dialog">Designs</button>
+    <h1 id="name"></h1>
+    <span id="cost" title="Estimated cost of this design's chat with Claude"></span>
+    <button id="slice" class="primary" disabled>Slice &amp; print</button>
+  </header>
+  <main>
+    <section id="view" aria-label="3D model">
+      <div id="stage">
+        <p id="empty">Your model will appear here.</p>
+        <div id="tools" hidden>
+          <button id="measure" aria-pressed="false">Measure</button>
+          <button data-view="1,-1.4,0.9">Angled</button><button data-view="0,-1,0.001">Front</button><button data-view="1,0,0.001">Side</button><button data-view="0,-0.001,1">Top</button>
+        </div>
+        <div id="panel" hidden>
+          <div id="filters" role="group" aria-label="What to pick">
+            <button data-filter="all" aria-pressed="true">Any</button><button data-filter="point" aria-pressed="false">Point</button><button data-filter="edge" aria-pressed="false">Edge</button><button data-filter="face" aria-pressed="false">Face</button>
+          </div>
+          <div id="readout" aria-live="polite"></div>
+        </div>
+      </div>
+      <div id="info" hidden><span id="size"></span><span id="files"></span></div>
+      <nav id="versions" aria-label="Versions"></nav>
+    </section>
+    <section id="chat" aria-label="Chat">
+      <div id="log"></div>
+      <div id="status" role="status" hidden><span class="spin"></span><span id="status-text"></span><button id="stop">Stop</button></div>
+      <div id="chips"></div>
+      <form id="composer">
+        <label class="attach" title="Add a photo, STL or STEP file"><span aria-hidden="true">+</span><span class="sr">Add a photo or model file</span><input id="file" type="file" multiple accept="image/*,.heic,.heif,.stl,.step,.stp"></label>
+        <textarea id="text" rows="1" placeholder="Describe what you want to make" aria-label="Message"></textarea>
+        <button class="primary" id="send">Send</button>
+      </form>
+    </section>
+  </main>
+</div>
+
+<dialog id="designs"><div class="top"><h2>Designs</h2><button data-close>Close</button></div><button id="new" class="primary">New design</button><ul id="design-list"></ul></dialog>
+
+<dialog id="slicer">
+  <div class="top"><h2 id="slice-title"></h2><button data-close>Close</button></div>
+  <form id="slice-form">
+    <label>Filament<select name="filament"></select></label>
+    <label>Quality<select name="process"></select></label>
+    <label>Plate<select name="plate"></select></label>
+    <div class="row">
+      <label>Copies<input name="copies" type="number" min="1" max="50" value="1"></label>
+      <label>Walls<input name="walls" type="number" min="1" max="20" placeholder="Profile"></label>
+      <label>Infill %<input name="infill" type="number" min="0" max="100" placeholder="Profile"></label>
+    </div>
+    <label class="check"><input name="supports" type="checkbox"> Add supports</label>
+    <p id="advice"></p>
+    <button class="primary" id="go">Slice</button>
+  </form>
+  <div id="sliced" aria-live="polite"></div>
+</dialog>
+</body>
+</html>

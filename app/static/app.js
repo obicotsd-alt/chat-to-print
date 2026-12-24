@@ -1,0 +1,195 @@
+import { Viewer } from "./viewer.js";
+import { compare, describe } from "./measure.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let design = null, feed = null, viewer = null, shown = 0, picks = [], files = [], live = null, loading = 0;
+
+async function api(path, options) {
+  const r = await fetch(`/api/${path}`, options);
+  if (r.status === 401) { showLogin(); throw new Error("Please sign in."); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
+  return body;
+}
+const post = (path, body, method = "POST") => api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// ---- Sign in
+function showLogin() { feed?.close(); $("#app").hidden = true; $("#login").hidden = false; $("#password").focus(); }
+$("#login").onsubmit = async e => {
+  e.preventDefault(); $("#login-error").textContent = "";
+  try { await post("login", { password: $("#password").value }); $("#password").value = ""; start(); } catch (err) { $("#login-error").textContent = err.message; }
+};
+
+async function start() {
+  const list = await api("designs").catch(() => null); if (!list) return;
+  $("#login").hidden = true; $("#app").hidden = false;
+  viewer ??= window.viewer = new Viewer($("#stage"), picked);
+  const id = location.hash.slice(1);
+  open(list.some(d => d.id === id) ? id : list[0]?.id ?? (await post("designs", {})).id);
+}
+
+// ---- A design and its live feed
+function open(id) {
+  feed?.close(); design = null; shown = 0; files = []; history.replaceState(null, "", `#${id}`); drawChips(); $("#log").replaceChildren();
+  feed = new EventSource(`/api/designs/${id}/events`);
+  feed.onmessage = e => handle(JSON.parse(e.data));
+  feed.onerror = () => { api("designs").catch(() => {}); };   // shows the sign-in page if that's why
+}
+
+function handle(m) {
+  if (m.type === "state") {
+    const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; cost(); drawVersions();
+    $("#log").replaceChildren(); if (!m.chat.length) hello(); m.chat.forEach(add);
+    busy(m.busy, m.live.status); if (m.live.text) stream(m.live.text);
+    if (!m.versions.length) clearView(); else if (!same || !shown) show(m.versions.at(-1).n); else drawVersions();
+    bottom(true);
+  } else if (!design) return;
+  else if (m.type === "item") { live?.remove(); live = null; $(".hello")?.remove(); design.chat.push(m.item); add(m.item); if (m.item.role === "user") { busy(true, "Thinking"); bottom(true); } else bottom(); }
+  else if (m.type === "text") { stream(m.text); bottom(); }
+  else if (m.type === "text_done") { live?.remove(); live = null; }
+  else if (m.type === "status") busy(true, m.text);
+  else if (m.type === "version") { design.versions.push(m.version); show(m.version.n); }
+  else if (m.type === "cost") { design.cost = m.cost; cost(); }
+  else if (m.type === "name") { design.name = m.name; $("#name").textContent = m.name; }
+  else if (m.type === "done") { live?.remove(); live = null; busy(false); }
+}
+const cost = () => { $("#cost").textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; };
+function busy(on, text) { $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
+
+// ---- Chat
+function hello() { $("#log").append(el("p", "hello", "Describe a part, with any sizes that matter. You can add a photo with a measurement in it, or an STL or STEP file to change.")); }
+function bottom(force) { const l = $("#log"); if (force || l.scrollHeight - l.scrollTop - l.clientHeight < 200) l.scrollTop = l.scrollHeight; }
+
+// Just enough formatting for replies: paragraphs, lists, bold. Built from text nodes, so nothing in a reply runs as HTML.
+function format(box, text) {
+  const inline = (p, s) => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).forEach(t => p.append(t.startsWith("**") && t.length > 4 ? el("strong", "", t.slice(2, -2)) : t.startsWith("`") && t.length > 2 ? el("code", "", t.slice(1, -1)) : t));
+  box.replaceChildren(); let list = null, para = null;
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)/);
+    if (item) { const tag = /\d/.test(item[1]) ? "ol" : "ul"; if (list?.localName !== tag) box.append(list = el(tag)); const li = el("li"); inline(li, item[2]); list.append(li); para = null; }
+    else if (!line.trim()) para = list = null;
+    else { list = null; if (para) para.append(el("br")); else box.append(para = el("p")); inline(para, line.replace(/^#+\s*/, "")); }
+  }
+}
+function add(item) {
+  let e;
+  if (item.role === "user") {
+    e = el("div", "me"); for (const p of item.photos) { const i = el("img"); i.src = `/api/designs/${design.id}/photos/${p}`; i.alt = "Attached photo"; i.onload = () => bottom(); e.append(i); }
+    for (const m of item.models) e.append(el("small", "", m)); if (item.selection.length) e.append(el("small", "", `With ${item.selection.length === 1 ? "1 selected spot" : "2 selected spots"}`)); e.append(item.text);
+  } else if (item.role === "build") { e = el("button", "build", `Version ${item.n}: ${item.text}`); e.onclick = () => show(item.n); }
+  else if (item.role === "error") e = el("p", "error", item.text);
+  else { e = el("div", "claude"); format(e, item.text); }
+  $("#log").append(e);
+}
+function stream(t) { if (!live) { live = el("div", "claude"); live.raw = ""; $("#log").append(live); } live.raw += t; format(live, live.raw); }
+
+function drawChips() {
+  const c = $("#chips"); c.replaceChildren();
+  const chip = (text, off) => { const s = el("span", "", text), b = el("button", "", "×"); b.type = "button"; b.setAttribute("aria-label", `Remove ${text}`); b.onclick = off; s.append(b); c.append(s); };
+  files.forEach((f, i) => chip(f.name, () => { files.splice(i, 1); drawChips(); }));
+  picks.forEach((p, i) => chip(describe(p).title, () => { picks.splice(i, 1); drawPicks(); }));
+}
+const addFiles = list => { files = [...files, ...list].slice(0, 8); drawChips(); };
+$("#file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+addEventListener("paste", e => { if (e.clipboardData.files.length) addFiles(e.clipboardData.files); });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); if (design) addFiles(e.dataTransfer.files); });
+
+const box = $("#text"), grow = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; };
+box.oninput = grow;
+box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); $("#composer").requestSubmit(); } };
+$("#composer").onsubmit = async e => {
+  e.preventDefault(); const text = box.value.trim(); if (!design || $("#send").disabled || (!text && !files.length)) return;
+  const form = new FormData(); form.append("text", text); files.forEach(f => form.append("files", f));
+  form.append("context", JSON.stringify({ version: shown || null, selection: picks.map(p => describe(p).text) }));
+  $("#send").disabled = true;
+  try { await api(`designs/${design.id}/message`, { method: "POST", body: form }); box.value = ""; grow(); files = []; picks = []; drawPicks(); }
+  catch (err) { busy(false); add({ role: "error", text: err.message }); bottom(true); }
+};
+$("#stop").onclick = () => post(`designs/${design.id}/stop`, {});
+
+// ---- Versions and the viewer
+function drawVersions() {
+  $("#versions").replaceChildren(...design.versions.map(v => {
+    const b = el("button"), i = el("img"), t = el("span"); i.src = `/api/designs/${design.id}/v/${v.n}/thumb.png`; i.alt = "";
+    t.append(el("b", "", `Version ${v.n}`), v.summary); b.append(i, t); b.setAttribute("aria-pressed", v.n === shown); b.onclick = () => show(v.n); return b;
+  }));
+  $("#versions [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); $("#slice").disabled = !shown;
+}
+function clearView() { shown = 0; $("#empty").hidden = false; $("#tools").hidden = $("#panel").hidden = $("#info").hidden = true; if (viewer.solid) { viewer.scene.remove(viewer.solid, viewer.lines); viewer.solid = null; } picks = []; viewer.clear(); drawVersions(); }
+async function show(n) {
+  const keep = shown > 0, id = design.id, turn = ++loading; shown = n; drawVersions();
+  let data; try { data = await api(`designs/${id}/v/${n}/view.json`); } catch (err) { add({ role: "error", text: err.message }); return; }
+  if (turn !== loading || design?.id !== id) return;   // something newer was opened meanwhile
+  $("#empty").hidden = true; $("#tools").hidden = $("#info").hidden = false; $("#panel").hidden = !viewer.measuring; picks = []; viewer.show(data, keep); drawPicks();
+  const s = data.stats; $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${s.fits_bed ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;
+  const link = (name, label) => { const a = el("a", "", label); a.href = `/api/designs/${id}/v/${n}/${name}`; a.download = ""; return a; };
+  $("#files").replaceChildren(link("model.stl", "STL"), ...(design.versions.find(v => v.n === n)?.step ? [link("model.step", "STEP")] : []));
+}
+document.querySelectorAll("[data-view]").forEach(b => { b.onclick = () => viewer.fit(b.dataset.view.split(",").map(Number)); });
+
+$("#measure").onclick = () => { viewer.measuring = !viewer.measuring; $("#measure").setAttribute("aria-pressed", viewer.measuring); $("#panel").hidden = !viewer.measuring; if (!viewer.measuring) { picks = []; } drawPicks(); };
+document.querySelectorAll("[data-filter]").forEach(b => { b.onclick = () => { viewer.filter = b.dataset.filter; document.querySelectorAll("[data-filter]").forEach(o => o.setAttribute("aria-pressed", o === b)); }; });
+function picked(p) { if (!p) picks = []; else picks = picks.length === 2 ? [p] : [...picks, p]; drawPicks(); }
+function drawPicks() {
+  const out = $("#readout"); out.replaceChildren(); drawChips();
+  const table = (rows, main) => { const d = el("dl"); rows.forEach(([k, v], i) => d.append(el("dt", main && !i ? "main" : "", k), el("dd", main && !i ? "main" : "", v))); return d; };
+  const c = picks.length === 2 ? compare(...picks) : null;
+  if (c?.rows.length) out.append(table(c.rows, true)); if (c?.note) out.append(el("p", "", c.note));
+  picks.forEach((p, i) => { const d = describe(p), h = el("h3"), dot = el("i"); dot.style.background = ["#ff7a1a", "#12a594"][i]; h.append(dot, d.title); out.append(h, table(d.rows)); });
+  if (!picks.length) out.append(el("p", "", "Tap a face, edge or corner. Tap a second one for the distance or angle between them."));
+  else if (picks.length === 1) out.append(el("p", "", "Tap another to measure between them, or just say in the chat what to change here."));
+  viewer.mark(picks, c?.line, c?.label);
+}
+addEventListener("keydown", e => { if (e.key === "Escape" && picks.length && !document.querySelector("dialog[open]")) { picks = []; drawPicks(); } });
+
+// ---- Designs
+$("#open-designs").onclick = async () => {
+  const list = await api("designs");
+  $("#design-list").replaceChildren(...list.map(d => {
+    const li = el("li"), b = el("button", "open", d.name), x = el("button", "", "Delete"); b.append(el("small", "", `${d.versions} version${d.versions === 1 ? "" : "s"}, ${new Date(d.updated * 1000).toLocaleDateString()}`));
+    b.onclick = () => { $("#designs").close(); open(d.id); };
+    x.onclick = async () => {
+      if (!confirm(`Delete "${d.name}" and all its versions? This can't be undone.`)) return;
+      try { await api(`designs/${d.id}`, { method: "DELETE" }); } catch (err) { alert(err.message); return; }
+      li.remove(); if (design?.id === d.id) { history.replaceState(null, "", "#"); start(); }
+    };
+    li.append(b, x); return li;
+  }));
+  $("#designs").showModal();
+};
+$("#new").onclick = async () => { const d = await post("designs", {}); $("#designs").close(); open(d.id); $("#text").focus(); };
+document.querySelectorAll("[data-close]").forEach(b => { b.onclick = () => b.closest("dialog").close(); });
+
+// ---- Slice and print
+let options = null, slicing = null;
+$("#slice").onclick = async () => {
+  slicing = { id: design.id, n: shown }; $("#slice-title").textContent = `Print version ${shown}`; $("#sliced").replaceChildren(); $("#advice").textContent = ""; $("#slicer").showModal();
+  const s = design.versions.find(v => v.n === shown).stats;
+  try {
+    if (!options) {
+      options = await api("options");
+      for (const [k, list] of [["filament", options.filament], ["process", options.process], ["plate", options.plates]]) $(`#slice-form [name=${k}]`).replaceChildren(...list.map(n => { const o = new Option(n.replace(/ @.*/, ""), n); o.selected = n === options.default[k]; return o; }));
+    }
+    $("#advice").textContent = s.steep_overhang_mm2 > 20 ? "This model has steep overhangs. Unless they are short bridges, add supports." : "";
+  } catch (err) { $("#advice").textContent = err.message; }
+};
+$("#slice-form").onchange = () => $("#sliced").replaceChildren();
+$("#slice-form").onsubmit = async e => {
+  e.preventDefault(); const f = new FormData(e.target), o = Object.fromEntries(f), out = $("#sliced"), go = $("#go"); o.supports = f.has("supports"); go.disabled = true; go.textContent = "Slicing…"; out.replaceChildren();
+  try {
+    const r = await post(`designs/${slicing.id}/slice`, { version: slicing.n, options: o }), url = location.origin + r.url, h = Math.floor(r.seconds / 3600), m = Math.round(r.seconds % 3600 / 60);
+    out.append(el("strong", "", `${h ? `${h} h ` : ""}${m} min, ${r.grams} g`)); if (r.plates > 1) out.append(el("p", "", `Needs ${r.plates} plates, printed one after another.`)); r.warnings.forEach(w => out.append(el("p", "error", w)));
+    const link = (text, href, main) => { const a = el("a", main ? "button primary" : "button", text); a.href = href; return a; };
+    const save = main => { const a = link("Download the sliced file", r.url, main); a.download = ""; return a; };
+    // Bambu Studio listens for these links. On a Mac it uses a different name for them.
+    const phone = /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+    const studio = /Mac/.test(navigator.platform) ? `bambustudioopen://${encodeURIComponent(url)}` : `bambustudio://open?file=${encodeURIComponent(url)}`;
+    if (phone) out.append(save(true), el("small", "", "Bambu Studio runs on a computer. Open this page there to print, or send the file to it."));
+    else out.append(link("Print: open in Bambu Studio", studio, true), save(), el("small", "", "Bambu Studio will say the file isn't from a trusted site, because it comes from your own server. Choose Yes, then press Print plate. If nothing opens, download the file and open it there."));
+  } catch (err) { out.append(el("p", "error", err.message)); }
+  go.disabled = false; go.textContent = "Slice";
+};
+
+start();

@@ -1,0 +1,94 @@
+"""Uses the running containers the way a person would, in a real browser at computer and phone size."""
+import io, json, re, struct, sys, time, urllib.error, urllib.request, zipfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+URL, PASSWORD = "http://localhost:8080", "test-password"
+SHOTS = Path("shots"); SHOTS.mkdir(exist_ok=True)
+
+
+def status(path, **k):
+    try:
+        return urllib.request.urlopen(urllib.request.Request(URL + path, **k)).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def click_at(page, p):
+    """Clicks the spot on the page where the model point p is drawn."""
+    x, y = page.evaluate("p => window.viewer.screen(p)", p); b = page.locator("#stage").bounding_box()
+    page.mouse.click(b["x"] + x, b["y"] + y)
+
+
+def run(browser):
+    assert status("/api/designs") == 401 and status("/api/login", data=b'{"password":"wrong"}', method="POST") == 403
+    ctx = browser.new_context(viewport={"width": 1360, "height": 850}); page = ctx.new_page(); errors = []
+    page.on("pageerror", lambda e: errors.append(str(e))); page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "401" not in m.text else None)
+    page.goto(URL); page.fill("#password", PASSWORD); page.click("#login button"); expect(page.locator("#app")).to_be_visible()
+
+    # The first script fails, Claude sees the error and fixes it, and only the good one becomes a version.
+    page.fill("#text", "A plate with two holes, 30 mm apart"); page.keyboard.press("Enter")
+    expect(page.locator("#versions button")).to_have_count(1, timeout=60000)
+    expect(page.locator(".claude strong")).to_have_text("60 mm plate", timeout=30000)
+    expect(page.locator("#size")).to_have_text("60.0 × 40.0 × 10.0 mm"); expect(page.locator("#status")).to_be_hidden()
+    expect(page.locator("#name")).to_have_text("A plate with two holes, 30 mm apart"); expect(page.locator("#cost")).to_contain_text("$0.0")
+
+    # Measure: two holes, then opposite sides.
+    page.click("#measure"); page.click("[data-view='0,-0.001,1']"); page.click("[data-filter=edge]"); page.wait_for_timeout(400)
+    click_at(page, [20, 0, 10]); expect(page.locator("#readout")).to_contain_text("10.00 mm")
+    click_at(page, [-20, 0, 10]); expect(page.locator("#readout")).to_contain_text("Center to center30.00 mm"); expect(page.locator("#readout")).to_contain_text("Between the rims20.00 mm")
+    expect(page.locator(".dimension")).to_have_text("30.00 mm"); page.screenshot(path=SHOTS / "measure-holes.png")
+    page.keyboard.press("Escape"); page.click("[data-view='1,-1.4,0.9']"); page.click("[data-filter=face]"); page.wait_for_timeout(400)
+    click_at(page, [0, -20, 5]); expect(page.locator("#readout")).to_contain_text("Flat face"); page.screenshot(path=SHOTS / "desktop.png")
+
+    # Change it with that face selected. The old version stays and can be opened again.
+    page.fill("#text", "Make it longer"); page.click("#send"); expect(page.locator("#versions button")).to_have_count(2, timeout=60000)
+    expect(page.locator("#size")).to_have_text("80.0 × 40.0 × 10.0 mm"); expect(page.locator("#status")).to_be_hidden(timeout=30000)
+    page.click("#versions button >> nth=0"); expect(page.locator("#size")).to_have_text("60.0 × 40.0 × 10.0 mm")
+    sent = json.load(urllib.request.urlopen("http://localhost:7000"))
+    asked = next(s for s in sent if s["messages"][-1]["content"][-1].get("text") == "Make it longer"); note = asked["messages"][-1]["content"][0]["text"]
+    assert "version 1 of 1" in note and "Selected: flat face" in note, note
+    assert all(s["grew"] for s in sent), "the history was rewritten"
+    assert sent[0]["model"] == "claude-opus-5-6" and sent[0]["fallbacks"] == "default" and "fallback" in sent[0]["beta"]
+
+    # Slice, and fetch the file the way Bambu Studio does: without being signed in.
+    page.click("#slice"); expect(page.locator("[name=filament]")).to_have_value("Generic PLA"); expect(page.locator("[name=process]")).to_have_value("0.20mm Standard @BBL X1C")
+    page.click("#go"); link = page.locator("#sliced a.primary"); expect(link).to_have_text("Print: open in Bambu Studio", timeout=120000); page.screenshot(path=SHOTS / "slice.png")
+    print("sliced:", page.locator("#sliced strong").inner_text()); href = link.get_attribute("href"); assert href.startswith("bambustudio://open?file=http%3A%2F%2F"), href
+    file = page.locator("#sliced a >> nth=1").get_attribute("href"); assert file.endswith(".gcode.3mf")
+    gcode = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(URL + file).read())).read("Metadata/plate_1.gcode").decode()
+    for want in ("filament_type = PLA", "printer_model = Bambu Lab P1S", "layer_height = 0.2", "curr_bed_type = Textured PEI Plate"):
+        assert want in gcode, want
+    assert status(re.sub(r"/[0-9a-f]{64}/", f"/{'0' * 64}/", file)) == 403
+    page.click("#slicer [data-close]")
+
+    # Stop a script that never ends, then carry on. A photo and an STL can be attached.
+    page.fill("#text", "Do this slowly"); page.click("#send"); expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000)
+    page.click("#stop"); expect(page.locator(".error")).to_have_text("Stopped."); expect(page.locator("#status")).to_be_hidden()
+    from PIL import Image
+    photo = io.BytesIO(); Image.new("RGB", (3000, 2000), "#7a5").save(photo, "JPEG")
+    tri = struct.pack("<80xI", 1) + struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+    page.set_input_files("#file", [{"name": "door.jpg", "mimeType": "image/jpeg", "buffer": photo.getvalue()}, {"name": "my hook.stl", "mimeType": "model/stl", "buffer": tri}])
+    page.fill("#text", "Use this photo"); page.click("#send"); expect(page.locator(".claude").last).to_have_text("I can see the photo.", timeout=20000)
+    expect(page.locator(".me small").last).to_have_text("my_hook.stl"); expect(page.locator("#status")).to_be_hidden()
+
+    # A phone, opening the same design.
+    phone = browser.new_context(**P.devices["Pixel 7"], storage_state=ctx.storage_state()).new_page(); phone.on("pageerror", lambda e: errors.append(str(e)))
+    phone.goto(page.url); expect(phone.locator("#size")).to_have_text("80.0 × 40.0 × 10.0 mm", timeout=20000); phone.wait_for_timeout(500); phone.screenshot(path=SHOTS / "phone.png")
+    assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page is wider than the phone"
+    phone.tap("#measure"); phone.tap("[data-filter=face]"); x, y = phone.evaluate("() => window.viewer.screen([0, 0, 10])"); b = phone.locator("#stage").bounding_box()
+    phone.touchscreen.tap(b["x"] + x, b["y"] + y); expect(phone.locator("#readout")).to_contain_text("Flat face"); phone.screenshot(path=SHOTS / "phone-measure.png")
+    phone.tap("#slice"); expect(phone.locator("[name=filament]")).to_have_value("Generic PLA"); phone.screenshot(path=SHOTS / "phone-slice.png")
+    assert not errors, errors
+
+
+with sync_playwright() as P:
+    b = P.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    try:
+        run(b); print("all passed")
+    except BaseException:
+        for i, c in enumerate(b.contexts):
+            for pg in c.pages:
+                pg.screenshot(path=SHOTS / f"failed-{i}.png")
+        raise

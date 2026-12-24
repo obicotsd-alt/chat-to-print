@@ -1,0 +1,33 @@
+name: Test
+on: [push, workflow_dispatch]
+permissions: { contents: read }
+concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { ANTHROPIC_API_KEY: not-a-real-key, APP_PASSWORD: test-password, COMPOSE_FILE: "compose.yml:tests/compose.test.yml" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test tests/*.test.mjs
+      - run: docker compose --project-directory . up --build --detach --wait --wait-timeout 180
+      - name: The worker is sealed off
+        run: |
+          docker compose --project-directory . exec -T worker python3 - <<'PY'
+          import os, socket
+          assert not [k for k in os.environ if "ANTHROPIC" in k or "PASSWORD" in k], "a secret leaked into the worker"
+          for host in ("1.1.1.1", "8.8.8.8"):
+              try:
+                  socket.create_connection((host, 443), 3)
+              except OSError:
+                  continue
+              raise SystemExit("the worker can reach the internet")
+          print("no internet, no secrets")
+          PY
+      - run: pip install playwright==1.66.1 pillow && playwright install --with-deps chromium
+      - run: python tests/test_app.py
+      - if: always()
+        run: docker compose --project-directory . logs --tail 60; docker images | head; docker stats --no-stream
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: shots, if-no-files-found: ignore }

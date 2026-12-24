@@ -1,0 +1,211 @@
+"""Web server: sign-in, designs, chat, files and slicing."""
+import asyncio, base64, hashlib, hmac, io, json, os, re, secrets, time
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
+
+import agent
+from store import Design, secret
+
+register_heif_opener()
+PASSWORD = os.environ.get("APP_PASSWORD", "")
+if len(PASSWORD) < 8:
+    raise SystemExit("Set APP_PASSWORD in .env to at least 8 characters.")
+SECRET = secret() + PASSWORD.encode()   # changing the password signs everyone out
+STATIC = Path(__file__).parent / "static"
+MAX_UPLOAD = 50 << 20
+fails = {}
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+sign = lambda s: hmac.new(SECRET, s.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_in(request):
+    exp, _, sig = request.cookies.get("session", "").partition(".")
+    return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign("session" + exp))
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.url.path != "/api/login" and not signed_in(request):
+        return JSONResponse({"detail": "Please sign in."}, 401)
+    r = await call_next(request)
+    r.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Referrer-Policy"] = "no-referrer"
+    if not request.url.path.startswith(("/api/", "/dl/")):
+        r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+@app.exception_handler(KeyError)
+async def missing(request, e):
+    return JSONResponse({"detail": "Not found."}, 404)
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    who = request.client.host; recent = [t for t in fails.get(who, []) if t > time.time() - 300]
+    if len(recent) >= 10:
+        raise HTTPException(429, "Too many tries. Wait five minutes.")
+    given = str((await request.json()).get("password", ""))
+    if not hmac.compare_digest(given.encode(), PASSWORD.encode()):
+        fails[who] = recent + [time.time()]
+        raise HTTPException(403, "Wrong password.")
+    fails.pop(who, None); exp = str(int(time.time()) + 30 * 86400)
+    r = JSONResponse({"ok": True})
+    r.set_cookie("session", f"{exp}.{sign('session' + exp)}", max_age=30 * 86400, httponly=True, samesite="strict")
+    return r
+
+
+@app.get("/api/designs")
+def designs():
+    return Design.list()
+
+
+@app.post("/api/designs")
+def new_design():
+    return Design.create().state
+
+
+@app.patch("/api/designs/{id}")
+async def rename(id: str, request: Request):
+    d = Design.get(id); d.state["name"] = str((await request.json())["name"]).strip()[:80] or d.state["name"]; d.save()
+    d.send("name", name=d.state["name"]); return {"ok": True}
+
+
+@app.delete("/api/designs/{id}")
+def delete(id: str):
+    d = Design.get(id)
+    if d.task:
+        raise HTTPException(409, "Stop the current work first.")
+    d.delete(); return {"ok": True}
+
+
+@app.get("/api/designs/{id}/events")
+async def events(id: str, request: Request):
+    """The page's live feed: everything so far, then each change. It reconnects by itself, so a phone can sleep."""
+    d = Design.get(id)
+
+    async def feed():
+        q = asyncio.Queue(); d.listeners.add(q)
+        try:
+            yield f"data: {json.dumps({'type': 'state', **d.state, 'live': d.live, 'busy': bool(d.task)})}\n\n"
+            while True:
+                try:
+                    yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 20))}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": still here\n\n"
+        finally:
+            d.listeners.discard(q)
+    return StreamingResponse(feed(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+def save_photo(d, data):
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB"); im.thumbnail((1568, 1568))
+    name = f"{secrets.token_hex(6)}.jpg"; im.save(d.dir / "photos" / name, quality=88); return name
+
+
+@app.post("/api/designs/{id}/message")
+async def message(id: str, text: str = Form(""), context: str = Form("{}"), files: list[UploadFile] = File([])):
+    d = Design.get(id); text = text.strip()[:20000]
+    if d.task:
+        raise HTTPException(409, "Still working on the last message.")
+    if not text and not files:
+        raise HTTPException(400, "Write a message or attach a file.")
+    content, photos, models, notes = [], [], [], []
+    for f in files[:8]:
+        data = await f.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, f"{f.filename} is over 50 MB.")
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(f.filename or "file"))[-80:].lstrip(".")
+        if name.lower().endswith((".stl", ".step", ".stp")):
+            (d.dir / "inputs" / name).write_bytes(data); models.append(name); notes.append(f"Attached model file: inputs/{name}")
+        else:
+            try:
+                photos.append(await asyncio.to_thread(save_photo, d, data))
+            except Exception:
+                raise HTTPException(415, f"Can't open {f.filename}. Use a photo, STL or STEP file.")
+            content.append(agent.image(d.dir / "photos" / photos[-1], "image/jpeg"))
+    c = json.loads(context); picked = [str(s)[:300] for s in c.get("selection", [])][:2]
+    if isinstance(c.get("version"), int):
+        notes.append(f"On their screen: version {c['version']} of {len(d.state['versions'])}.")
+    notes += [f"Selected: {s}" for s in picked]
+    if notes:
+        content.append(agent.text("[Note from the app]\n" + "\n".join(notes)))
+    content.append(agent.text(text or "See the attached file."))
+    if not d.state["chat"] and text:
+        d.state["name"] = text.splitlines()[0][:60]; d.send("name", name=d.state["name"])
+    # Set before anything else can run, so two messages can't start together.
+    d.task = asyncio.create_task(agent.turn(d, content))
+    d.say({"role": "user", "text": text, "photos": photos, "models": models, "selection": picked})
+    return {"ok": True}
+
+
+@app.post("/api/designs/{id}/stop")
+async def stop(id: str):
+    d = Design.get(id)
+    if d.task:
+        d.task.cancel()
+    return {"ok": True}
+
+
+FILES = {"model.stl": "model/stl", "model.step": "application/step", "view.json": "application/json", "preview.png": "image/png", "thumb.png": "image/png"}
+
+
+@app.get("/api/designs/{id}/v/{n}/{name}")
+def version_file(id: str, n: int, name: str):
+    d = Design.get(id); path = d.version(n) / name
+    if name not in FILES or not path.exists():
+        raise KeyError(name)
+    kept = {"Cache-Control": "private, max-age=31536000, immutable"}
+    return FileResponse(path, media_type=FILES[name], headers=kept, filename=f"{slug(d)}-v{n}{path.suffix}" if name.startswith("model") else None)
+
+
+@app.get("/api/designs/{id}/photos/{name}")
+def photo(id: str, name: str):
+    path = Design.get(id).dir / "photos" / os.path.basename(name)
+    if not path.exists():
+        raise KeyError(name)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+slug = lambda d: re.sub(r"[^a-z0-9]+", "-", d.state["name"].lower()).strip("-")[:40].strip("-") or "model"
+
+
+@app.get("/api/options")
+async def options():
+    r = await agent.worker("/options")
+    if "printer" not in r:
+        raise HTTPException(503, r["log"])
+    return r
+
+
+@app.post("/api/designs/{id}/slice")
+async def slice_version(id: str, request: Request):
+    d = Design.get(id); job = await request.json(); n = int(job["version"]); stl = d.version(n) / "model.stl"
+    r = await agent.worker("/slice", {"stl": agent.b64(stl), "name": f"{slug(d)}-v{n}", "options": job.get("options", {})})
+    if not r["ok"]:
+        raise HTTPException(422, r["log"])
+    sid = secrets.token_hex(6); (d.dir / "slices" / f"{sid}.gcode.3mf").write_bytes(base64.b64decode(r["file"]))
+    # Bambu Studio fetches the file itself, without the browser's sign-in, so the link carries its own short-lived pass.
+    exp = int(time.time()) + 6 * 3600; name = f"{slug(d)}-v{n}.gcode.3mf"
+    return {**r["info"], "url": f"/dl/{id}/{sid}/{exp}/{sign(f'{id}/{sid}/{exp}')}/{name}"}
+
+
+@app.get("/dl/{id}/{sid}/{exp}/{sig}/{name}")
+def download(id: str, sid: str, exp: int, sig: str, name: str):
+    if exp < time.time() or not hmac.compare_digest(sig, sign(f"{id}/{sid}/{exp}")):
+        raise HTTPException(403, "This link has expired. Slice the model again.")
+    return FileResponse(Design.get(id).dir / "slices" / f"{sid}.gcode.3mf", media_type="model/3mf", filename=name)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+app.mount("/", StaticFiles(directory=STATIC, html=True))

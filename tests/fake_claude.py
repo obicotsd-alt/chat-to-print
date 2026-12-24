@@ -1,0 +1,73 @@
+"""Stands in for the Claude API in tests: it streams canned replies in the API's format, and checks what it is sent."""
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PLATE = """from build123d import *
+L, W, T, HOLE = {L}, 40, 10, 10
+with BuildPart() as p:
+    Box(L, W, T)
+    fillet(p.edges().filter_by(Axis.Z), 6)
+    with Locations((15, 0, 0), (-15, 0, 0)): Hole(HOLE / 2)
+result = p
+"""
+seen = []
+
+
+def plan(messages):
+    """The blocks to answer with, chosen from the last thing said."""
+    last = messages[-1]["content"]
+    if last[0]["type"] == "tool_result":
+        if last[0]["is_error"]:
+            return [("tool", "build_model", {"summary": "Mounting plate", "code": PLATE.format(L=60)})]
+        assert any(b["type"] == "image" for b in last[0]["content"]), "no picture of the model"
+        return [("text", "Here is a **60 mm plate** with two holes:\n- 10 mm holes\n- 30 mm apart")]
+    said = last[-1]["text"]
+    if "longer" in said:
+        return [("text", "Making it longer."), ("tool", "build_model", {"summary": "Longer, 80 mm", "code": PLATE.format(L=80)})]
+    if "slowly" in said:
+        return [("tool", "build_model", {"summary": "Never ends", "code": "while True: pass"})]
+    if "photo" in said:
+        assert last[0]["type"] == "image", "the photo is missing"
+        return [("text", "I can see the photo.")]
+    return [("tool", "build_model", {"summary": "Broken", "code": "result = 1 / 0"})]
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(seen).encode())
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); m = body["messages"]
+        # The history must only ever grow, or real Claude rejects its own earlier thinking.
+        kept = [s for s in seen if m[:len(s["messages"])] == s["messages"]]
+        seen.append({"messages": m, "grew": not seen or bool(kept), "model": body["model"], "beta": self.headers.get("anthropic-beta"),
+                     "fallbacks": body.get("fallbacks"), "key": self.headers.get("x-api-key")})
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+
+        def send(type, **d):
+            self.wfile.write(f"event: {type}\ndata: {json.dumps({'type': type, **d})}\n\n".encode()); self.wfile.flush()
+        send("message_start", message={"id": f"msg_{len(seen)}", "type": "message", "role": "assistant", "model": body["model"], "content": [], "stop_reason": None, "stop_sequence": None,
+                                       "usage": {"input_tokens": 2000, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1000}})
+        blocks = [("thinking",)] + plan(m)
+        for i, b in enumerate(blocks):
+            if b[0] == "thinking":
+                send("content_block_start", index=i, content_block={"type": "thinking", "thinking": "", "signature": ""})
+                send("content_block_delta", index=i, delta={"type": "signature_delta", "signature": f"sig{len(seen)}"})
+            elif b[0] == "text":
+                send("content_block_start", index=i, content_block={"type": "text", "text": ""})
+                for k in range(0, len(b[1]), 12):
+                    send("content_block_delta", index=i, delta={"type": "text_delta", "text": b[1][k:k + 12]})
+            else:
+                send("content_block_start", index=i, content_block={"type": "tool_use", "id": f"toolu_{len(seen)}", "name": b[1], "input": {}})
+                raw = json.dumps(b[2])
+                for k in range(0, len(raw), 60):
+                    send("content_block_delta", index=i, delta={"type": "input_json_delta", "partial_json": raw[k:k + 60]})
+            send("content_block_stop", index=i)
+        send("message_delta", delta={"stop_reason": "tool_use" if blocks[-1][0] == "tool" else "end_turn", "stop_sequence": None}, usage={"output_tokens": 300})
+        send("message_stop")
+
+    def log_message(self, *a):
+        pass
+
+
+ThreadingHTTPServer(("0.0.0.0", 7000), Handler).serve_forever()
