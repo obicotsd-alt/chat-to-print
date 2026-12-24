@@ -1,5 +1,5 @@
 """Bambu Studio's command line: turns an STL into a sliced .gcode.3mf. Never contacts a printer."""
-import io, json, os, re, subprocess, tempfile, zipfile
+import glob, io, json, os, re, subprocess, tempfile, zipfile
 import xml.etree.ElementTree as ET
 
 STUDIO = os.environ.get("STUDIO_DIR", "/opt/bambu-studio")
@@ -11,13 +11,18 @@ PLATES = ["Textured PEI Plate", "High Temp Plate", "Engineering Plate", "Cool Pl
 PLATE = os.environ.get("PLATE") or PLATES[0]
 
 
+# Every profile by name. Some sit in subfolders, such as filament/P1P.
+PATHS = {k: {os.path.basename(p)[:-5]: p for p in sorted(glob.glob(f"{SYS}/{k}/**/*.json", recursive=True), reverse=True)}
+         for k in ("machine", "process", "filament")}
+
+
 class SliceError(Exception):
     pass
 
 
 def load(kind, name):
-    path = f"{SYS}/{kind}/{os.path.basename(name)}.json"
-    if not os.path.exists(path):
+    path = PATHS[kind].get(name)
+    if not path:
         raise SliceError(f"No {kind} profile called {name!r}")
     j = json.load(open(path)); out = load(kind, j["inherits"]) if j.get("inherits") else {}
     skip = {"name", "type", "from", "instantiation", "inherits", "setting_id"}
@@ -31,13 +36,13 @@ def load(kind, name):
 def options():
     found = {"process": [], "filament": []}
     for kind, names in found.items():
-        for f in sorted(os.listdir(f"{SYS}/{kind}")):
+        for name, path in sorted(PATHS[kind].items()):
             try:
-                j = load(kind, f[:-5]) if json.load(open(f"{SYS}/{kind}/{f}")).get("instantiation") == "true" else {}
+                j = load(kind, name) if json.load(open(path)).get("instantiation") == "true" else {}
             except SliceError:   # Bambu ships a few profiles whose parent is missing
                 continue
             if PRINTER in j.get("compatible_printers", []):
-                names.append(f[:-5])
+                names.append(name)
     return {"printer": PRINTER, **found, "plates": PLATES, "default": {"process": PROCESS, "filament": FILAMENT, "plate": PLATE}}
 
 
