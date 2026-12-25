@@ -19,7 +19,7 @@ def run(browser):
     # The plan, then the key: the key is used, and it is told what was said before.
     say("A plate with two holes"); expect(page.locator("#versions button")).to_have_count(1, timeout=60000); idle()
     page.select_option("#ai", "api"); expect(page.locator("#cost")).to_have_text(""); say("Make it longer"); expect(page.locator("#versions button")).to_have_count(2, timeout=60000); idle()
-    last = get()[-1]; assert last["key"] == "not-a-real-key" and not last["auth"], "the key wasn't used"
+    last = get()[-1]; assert last["auth"] == "Bearer not-a-real-key", "the key wasn't used"
     assert "A plate with two holes" in json.dumps(last["messages"][0]), "it wasn't told what came before"
     expect(page.locator("#cost")).to_contain_text("$0.0"); page.reload(); expect(page.locator("#ai")).to_have_value("api")
 
@@ -51,7 +51,7 @@ def run(browser):
     code = page.evaluate("async () => (await fetch('/api/ai/models', { method: 'POST', body: JSON.stringify({ url: 'http://fake:7000/other/v1' }) })).status"); assert code == 502, code
     phone = browser.new_context(**P.devices["Pixel 7"], storage_state=ctx.storage_state()).new_page(); phone.goto(page.url); expect(phone.locator("#ai")).to_have_value("local"); phone.wait_for_timeout(500)
     phone.screenshot(path=SHOTS / "phone-switch.png"); assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page is wider than the phone"
-    page.select_option("#ai", "plan"); expect(phone.locator("#ai")).to_have_value("plan"); say("Do you remember this?"); idle()
+    page.select_option("#ai", "plan"); expect(phone.locator("#ai")).to_have_value("plan"); say("Do you remember this?"); said("I forgot.")
     assert get()[-1]["auth"] == "Bearer made-up-token" and "A small block" in json.dumps(get()[-1]["messages"])
 
     # What a Windows computer gets.
