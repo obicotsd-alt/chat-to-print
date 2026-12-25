@@ -27,7 +27,7 @@ def run(browser):
     say("Do you remember this?"); expect(page.locator(".claude").last).to_have_text("I remember.", timeout=30000); idle()
 
     # Stopping kills the work, and no version turns up afterwards. The chat still works.
-    say("Do this slowly"); expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000); page.click("#stop"); expect(page.locator(".error").last).to_have_text("Stopped."); idle()
+    say("Do this slowly"); expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000); page.click("#stop"); expect(page.locator("#log .error").last).to_have_text("Stopped."); idle()
     assert "stream-json" not in sh("cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '"), "Claude Code is still running"
     say("Do you remember this?"); expect(page.locator(".claude").last).to_have_text("I remember.", timeout=30000); idle(); expect(page.locator("#versions button")).to_have_count(2)
 
@@ -35,8 +35,8 @@ def run(browser):
     for s in seen()[n:]:
         assert s["auth"] == "Bearer made-up-token" and not s["key"], "it didn't use the plan"
         assert {x.split("__")[-1] for x in s["names"]} <= {"build_model", "edit_model", "run_script", "view_version", "DeferredToolPlaceholder"}, s["names"]
-    say("Please use up the limit"); expect(page.locator(".error").last).to_contain_text("You've reached your Claude plan's 5-hour limit.", timeout=30000)
-    expect(page.locator(".error").last).to_contain_text("It resets"); idle(); page.screenshot(path=SHOTS / "plan-limit.png")
+    say("Please use up the limit"); expect(page.locator("#log .error").last).to_contain_text("You've reached your Claude plan's 5-hour limit.", timeout=30000)
+    expect(page.locator("#log .error").last).to_contain_text("It resets"); idle(); page.screenshot(path=SHOTS / "plan-limit.png")
 
     # The link Claude Code uses is closed to everyone else.
     try:

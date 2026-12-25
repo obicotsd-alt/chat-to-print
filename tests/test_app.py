@@ -65,7 +65,7 @@ def run(browser):
 
     # Stop a script that never ends, then carry on. A photo and an STL can be attached.
     page.fill("#text", "Do this slowly"); page.click("#send"); expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000)
-    page.click("#stop"); expect(page.locator(".error")).to_have_text("Stopped."); expect(page.locator("#status")).to_be_hidden()
+    page.click("#stop"); expect(page.locator("#log .error")).to_have_text("Stopped."); expect(page.locator("#status")).to_be_hidden()
     from PIL import Image
     photo = io.BytesIO(); Image.new("RGB", (3000, 2000), "#7a5").save(photo, "JPEG")
     page.set_input_files("#file", [{"name": "door.jpg", "mimeType": "image/jpeg", "buffer": photo.getvalue()}])
@@ -91,7 +91,7 @@ def run(browser):
     expect(flat.locator("#flat")).to_be_visible(timeout=20000); expect(flat.locator("#size")).to_contain_text("80.0"); expect(flat.locator("#tools")).to_be_hidden()
     assert flat.evaluate("() => document.querySelector('#flat img').decode().then(() => true)"); flat.screenshot(path=SHOTS / "no-3d.png")
     flat.click("#open-designs"); flat.click("#new"); expect(flat.locator("#empty")).to_be_visible(); expect(flat.locator("#flat")).to_be_hidden()
-    flat.fill("#text", "A plate with two holes, 30 mm apart"); flat.click("#send"); expect(flat.locator("#flat")).to_be_visible(timeout=60000); expect(flat.locator(".error")).to_have_count(0)
+    flat.fill("#text", "A plate with two holes, 30 mm apart"); flat.click("#send"); expect(flat.locator("#flat")).to_be_visible(timeout=60000); expect(flat.locator("#log .error")).to_have_count(0)
     assert not bad, bad
 
     # Attach a 3MF: it shows at once as version 1, and Claude changes it. A broken file says so and asks Claude nothing.
@@ -108,7 +108,7 @@ def run(browser):
     page.wait_for_timeout(500); page.screenshot(path=SHOTS / "uploaded.png")
     asked = len(json.load(urllib.request.urlopen("http://localhost:7000")))
     page.set_input_files("#file", [{"name": "broken.3mf", "mimeType": "model/3mf", "buffer": b"junk"}]); page.fill("#text", "And this one"); page.click("#send")
-    expect(page.locator(".error")).to_have_text("Couldn't open broken.3mf: This isn't a valid 3MF file.", timeout=20000); expect(page.locator("#status")).to_be_hidden()
+    expect(page.locator("#log .error")).to_have_text("Couldn't open broken.3mf: This isn't a valid 3MF file.", timeout=20000); expect(page.locator("#status")).to_be_hidden()
     assert len(json.load(urllib.request.urlopen("http://localhost:7000"))) == asked, "a file that can't be opened still cost a request"
 
 

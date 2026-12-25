@@ -42,7 +42,7 @@ def run(browser):
     page.mouse.click(b["x"] + x, b["y"] + y); expect(page.locator("#readout")).to_contain_text("Flat face"); page.click("[data-view='1,-1.4,0.9']"); page.wait_for_timeout(300); page.screenshot(path=SHOTS / "local.png"); page.click("#measure")
     say("Do you remember?"); said("I remember.")
     say("It is crowded"); said("There is room again.")
-    say("Write a script"); expect(page.locator(".error").last).to_contain_text("supports tool use", timeout=20000); idle()
+    say("Write a script"); expect(page.locator("#log .error").last).to_contain_text("supports tool use", timeout=20000); idle()
     assert len(get()) == n, "Claude was asked while the local AI was chosen"
     assert all(s["auth"] == "Bearer local-key" and s["model"] == "small-1" for s in get("/local"))
 
