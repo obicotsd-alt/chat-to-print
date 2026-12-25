@@ -252,7 +252,8 @@ $("#slice-form").onsubmit = async e => {
     const studio = /Mac/.test(navigator.platform) ? `bambustudioopen://${encodeURIComponent(url)}` : `bambustudio://open?file=${encodeURIComponent(url)}`;
     if (phone) out.append(save(true), el("small", "", "Bambu Studio runs on a computer. Open this page there to print, or send the file to it."));
     else out.append(link("Print: open in Bambu Studio", studio, true), save(), el("small", "", "Your browser may ask to open Bambu Studio: allow it. Bambu Studio then says the file isn't from a trusted site, because it comes from your own server. Choose Yes, then press Print plate."),
-      el("small", "", /Win/.test(navigator.platform) ? "If nothing opens, Bambu Studio's Windows installer hasn't been run on this computer (the zip version doesn't set up these links). Run it once, or download the file and open it in Bambu Studio." : "If nothing opens, download the file and open it in Bambu Studio."));
+      el("small", "", /Win/.test(navigator.platform) ? "If nothing opens, Bambu Studio's Windows installer hasn't been run on this computer (the zip version doesn't set up these links). Run it once, or download the file and open it in Bambu Studio." : "If nothing opens, download the file and open it in Bambu Studio."),
+      el("small", "", "If it stays on Importing Model, finish Bambu Studio's first-time setup, including its network plug-in, and try again."));
   } catch (err) { out.append(el("p", "error", err.message)); }
   go.disabled = false; go.textContent = "Slice";
 };

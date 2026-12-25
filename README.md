@@ -42,7 +42,7 @@ Your messages and photos then stay on your network. Expect weaker designs than f
 
 Click *Print: open in Bambu Studio* on a computer that has it installed. It says the file isn't from a trusted site, because it comes from your server: choose Yes. The sliced file opens, and you print it as usual.
 
-On Windows, Bambu Studio's installer sets up these links; the zip version doesn't. If nothing opens, use *Download the sliced file* and open that. On Linux, the AppImage has to be registered for `bambustudio://` links first. On a computer with several slicers, another one may have taken those links over.
+On Windows, Bambu Studio's installer sets up these links; the zip version doesn't. If it stays on *Importing Model*, finish Bambu Studio's first-time setup, including its network plug-in, which Bambu Cloud printing needs too. If nothing opens, use *Download the sliced file* and open that. On Linux, the AppImage has to be registered for `bambustudio://` links first. On a computer with several slicers, another one may have taken those links over.
 
 ## Settings
 
