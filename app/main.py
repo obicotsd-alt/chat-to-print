@@ -3,13 +3,13 @@ import asyncio, base64, hashlib, hmac, io, json, os, re, secrets, time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 
-import agent
+import agent, plan
 from store import Design, secret
 
 register_heif_opener()
@@ -64,6 +64,15 @@ async def login(request: Request):
     return r
 
 
+@app.post("/mcp/{key}")
+async def tools(key: str, request: Request):
+    """Claude Code's link to the design tools. It runs in this container, so nobody else may use it."""
+    if request.client.host != "127.0.0.1" or request.headers.get("origin"):
+        raise HTTPException(404)
+    out = await plan.link(key, await request.json())
+    return JSONResponse(out) if out else Response(status_code=202)
+
+
 @app.get("/api/designs")
 def designs():
     return Design.list()
@@ -85,7 +94,7 @@ def delete(id: str):
     d = Design.get(id)
     if d.task:
         raise HTTPException(409, "Stop the current work first.")
-    d.delete(); return {"ok": True}
+    plan.forget(d); d.delete(); return {"ok": True}
 
 
 @app.get("/api/designs/{id}/events")
@@ -96,7 +105,7 @@ async def events(id: str, request: Request):
     async def feed():
         q = asyncio.Queue(); d.listeners.add(q)
         try:
-            yield f"data: {json.dumps({'type': 'state', **d.state, 'live': d.live, 'busy': bool(d.task)})}\n\n"
+            yield f"data: {json.dumps({'type': 'state', **d.state, 'use': agent.USE, 'live': d.live, 'busy': bool(d.task)})}\n\n"
             while True:
                 try:
                     yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 20))}\n\n"

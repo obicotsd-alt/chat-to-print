@@ -9,13 +9,18 @@ Describe a part in a chat, watch it appear in 3D, measure it, ask for changes, t
 
 ## Set up
 
-You need a 64-bit Intel or AMD machine (Bambu Studio has no ARM build for Linux) with about 8 GB of memory and 10 GB of disk, [Docker Engine with Compose](https://docs.docker.com/engine/install/ubuntu/), and a [Claude API key](https://platform.claude.com). The API is billed by use, separately from a claude.ai plan.
+You need a 64-bit Intel or AMD machine (Bambu Studio has no ARM build for Linux) with about 8 GB of memory and 10 GB of disk, [Docker Engine with Compose](https://docs.docker.com/engine/install/ubuntu/), and one way of reaching Claude:
+
+- **Your own Claude plan** (Pro, Max or higher). The app runs Claude Code on your server, signed in as you, and messages count toward your plan's normal limits, shared with claude.ai. On any computer with [Claude Code](https://code.claude.com/docs/en/setup), run `claude setup-token`, approve it in the browser, and put the token it prints in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. It lasts a year. This is for your own use only: Anthropic doesn't allow sharing a plan, so if other people will use the site, use an API key.
+- **A [Claude API key](https://platform.claude.com)**, billed by use and separate from a plan. Put it in `.env` as `ANTHROPIC_API_KEY`.
+
+If both are filled in, the plan is used, and `CLAUDE_USE=api` switches to the key. Existing designs carry on either way.
 
 ```bash
 git clone https://github.com/obicotsd-alt/chat-to-print.git
 cd chat-to-print
 cp .env.example .env
-nano .env                      # add your API key and choose a password
+nano .env                      # add your plan token or API key, and choose a password
 docker compose up -d --build   # several minutes the first time
 ```
 
@@ -37,9 +42,11 @@ All in `.env`: the port, the Claude model and effort, and the default printer, q
 
 Keep it on your home network. It has one shared password and plain HTTP, so don't forward its port to the internet. For access away from home, use a VPN such as Tailscale.
 
-Claude writes a small program for each model. These run in the `worker` container, which has no internet, no API key and no saved designs, and each has time and memory limits.
+Claude writes a small program for each model. These run in the `worker` container, which has no internet, no token or API key and no saved designs, and each has time and memory limits.
 
-Your messages and photos, and pictures of the models, are sent to Anthropic's API. Everything else stays on your server.
+With a plan, Claude Code runs in the `app` container without its own tools: it can't run commands or open files there, only use this app's design tools. The token in `.env` gives access to your plan, so treat it like a password.
+
+Your messages and photos, and pictures of the models, are sent to Anthropic. With a plan, your claude.ai privacy settings apply to them. Everything else stays on your server.
 
 ## Tests
 

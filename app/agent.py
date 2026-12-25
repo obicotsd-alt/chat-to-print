@@ -71,7 +71,13 @@ TOOLS = [
 for t in TOOLS:
     t["eager_input_streaming"] = True
 
-client = anthropic.AsyncAnthropic()
+KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+client = anthropic.AsyncAnthropic(api_key=KEY) if KEY else None
+USE = (os.environ.get("CLAUDE_USE") or "").strip().lower() or ("plan" if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() else "api")
+if USE not in ("plan", "api"):
+    raise SystemExit("CLAUDE_USE in .env must be plan or api.")
+if not (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() if USE == "plan" else KEY):
+    raise SystemExit("Set CLAUDE_CODE_OAUTH_TOKEN in .env to use your Claude plan, or ANTHROPIC_API_KEY to use an API key.")
 
 
 def setup(d):
@@ -214,8 +220,53 @@ async def ask_claude(d, s):
         return await stream.get_final_message()
 
 
+def missed(d):
+    """What was said through the other way of reaching Claude (plan or API), or before its record was lost."""
+    chat, seen = d.state["chat"], d.state.setdefault("seen", {})
+    since = seen.get(USE, len(chat) - 1 if USE == "api" and d.api else 0)
+    if USE == "plan" and not plan.setup(d)[1]:
+        since = 0
+    lines = [{"user": "Person: ", "assistant": "You: ", "build": f"Version {i.get('n')} was built: "}[i["role"]] + i["text"] for i in chat[since:-1] if i["role"] != "error"]
+    if not lines:
+        return []
+    return [text("[Note from the app]\nEarlier messages in this design that you can't see in full. Use view_version to read a version's script.\n" + "\n".join(lines)[-12000:])]
+
+
 async def turn(d, content, models=()):
-    """Handles one message from the person, until Claude has nothing more to do.
+    """Handles one message from the person: opens attached models, then hands it to Claude."""
+    error = resets = None; earlier = missed(d)
+    try:
+        opened = []
+        for name in models:
+            opened += await open_model(d, name)
+        d.status("Thinking")
+        error = await (plan.talk if USE == "plan" else talk)(d, earlier + opened + content)
+    except asyncio.CancelledError:
+        error = "Stopped."
+    except (CantOpen, plan.PlanError) as e:
+        error, resets = str(e), getattr(e, "resets", None)
+    except anthropic.AuthenticationError:
+        error = "Claude didn't accept the API key. Check ANTHROPIC_API_KEY in the .env file on the server, then restart."
+    except anthropic.PermissionDeniedError:
+        error = "This API key isn't allowed to use the chosen Claude model."
+    except anthropic.RateLimitError:
+        error = "Claude is getting too many requests from this account. Wait a minute and try again."
+    except anthropic.APIStatusError as e:
+        error = f"Claude returned an error: {e.message}"
+    except anthropic.APIConnectionError:
+        error = "Couldn't reach Claude. Check the server's internet connection."
+    except Exception as e:
+        error = f"Something went wrong on the server: {type(e).__name__}: {e}"
+    finally:
+        d.task = None; d.live.update(status="", text="")
+        if error:
+            d.say({"role": "error", "text": error} | ({"resets": resets} if resets else {}))
+        d.state.setdefault("seen", {})[USE] = len(d.state["chat"])
+        d.save(); d.keep_draft(); d.send("done")
+
+
+async def talk(d, content):
+    """Talks to Claude through the API until it has nothing more to do. Returns what went wrong, if anything.
 
     The history only ever grows, because Claude's thinking is tied to what came before it. A tool call
     is added together with its results, so stopping halfway never leaves one unanswered.
@@ -223,10 +274,7 @@ async def turn(d, content, models=()):
     s = setup(d); first = kept = d.draft
     start = len(d.api); error, bad_json = None, 0
     try:
-        opened = []
-        for name in models:
-            opened += await open_model(d, name)
-        d.api.append({"role": "user", "content": opened + content}); kept = d.draft; d.save()
+        d.api.append({"role": "user", "content": content}); d.save()
         for _ in range(MAX_STEPS):
             d.status("Thinking")
             try:
@@ -258,25 +306,9 @@ async def turn(d, content, models=()):
             d.api += [reply, {"role": "user", "content": results}]; kept = d.draft; d.save()
         else:
             error = "This took a lot of steps, so I paused. Say \"continue\" to go on."
-    except asyncio.CancelledError:
-        error = "Stopped."
-    except CantOpen as e:
-        error = str(e)
-    except anthropic.AuthenticationError:
-        error = "Claude didn't accept the API key. Check ANTHROPIC_API_KEY in the .env file on the server, then restart."
-    except anthropic.PermissionDeniedError:
-        error = "This API key isn't allowed to use the chosen Claude model."
-    except anthropic.RateLimitError:
-        error = "Claude is getting too many requests from this account. Wait a minute and try again."
-    except anthropic.APIStatusError as e:
-        error = f"Claude returned an error: {e.message}"
-    except anthropic.APIConnectionError:
-        error = "Couldn't reach Claude. Check the server's internet connection."
-    except Exception as e:
-        error = f"Something went wrong on the server: {type(e).__name__}: {e}"
     finally:
         d.draft = kept   # what the kept part of the chat last built, not a call that was stopped
-        d.task = None; d.live.update(status="", text="")
-        if error:
-            d.say({"role": "error", "text": error})
-        d.save(); d.keep_draft(); d.send("done")
+    return error
+
+
+import plan  # noqa: E402  last, because it uses this file

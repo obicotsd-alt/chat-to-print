@@ -52,10 +52,17 @@ function handle(m) {
   else if (m.type === "status") busy(true, m.text);
   else if (m.type === "version") { design.versions.push(m.version); show(m.version.n); }
   else if (m.type === "cost") { design.cost = m.cost; cost(); }
+  else if (m.type === "plan") { design.plan = m.plan; cost(); }
   else if (m.type === "name") { design.name = m.name; $("#name").textContent = m.name; }
   else if (m.type === "done") { live?.remove(); live = null; busy(false); }
 }
-const cost = () => { $("#cost").textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; };
+const clock = s => new Date(s * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+function cost() {
+  const c = $("#cost"), used = Object.entries(design.plan?.used ?? {});
+  if (design.use !== "plan") { c.textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; c.title = "Estimated cost of this design's chat with Claude"; return; }
+  c.textContent = design.plan?.extra ? "Using paid extra usage" : used.length ? used.map(([k, [p]]) => `${k} limit ${p}% used`).join(", ") : "Your Claude plan";
+  c.title = used.map(([k, [, t]]) => t ? `${k} limit resets ${clock(t)}` : "").filter(Boolean).join("\n") || "Messages count toward your Claude plan's limits";
+}
 function busy(on, text) { $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
 
 // ---- Chat
@@ -79,7 +86,7 @@ function add(item) {
     e = el("div", "me"); for (const p of item.photos) { const i = el("img"); i.src = `/api/designs/${design.id}/photos/${p}`; i.alt = "Attached photo"; i.onload = () => bottom(); e.append(i); }
     for (const m of item.models) e.append(el("small", "", m)); if (item.selection.length) e.append(el("small", "", `With ${item.selection.length === 1 ? "1 selected spot" : "2 selected spots"}`)); e.append(item.text);
   } else if (item.role === "build") { e = el("button", "build", `Version ${item.n}: ${item.text}`); e.onclick = () => show(item.n); }
-  else if (item.role === "error") e = el("p", "error", item.text);
+  else if (item.role === "error") e = el("p", "error", item.text + (item.resets ? ` It resets ${clock(item.resets)}.` : ""));
   else { e = el("div", "claude"); format(e, item.text); }
   $("#log").append(e);
 }

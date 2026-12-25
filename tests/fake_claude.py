@@ -1,5 +1,5 @@
 """Stands in for the Claude API in tests: it streams canned replies in the API's format, and checks what it is sent."""
-import json
+import json, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PLATE = """from build123d import *
@@ -15,15 +15,19 @@ seen = []
 
 def plan(messages):
     """The blocks to answer with, chosen from the last thing said."""
-    last = messages[-1]["content"]
+    messages = [m for m in messages if m["role"] != "system"]   # Claude Code adds some of its own
+    last = messages[-1]["content"]; last = [{"type": "text", "text": last}] if isinstance(last, str) else last
     if last[0]["type"] == "tool_result":
-        if last[0]["is_error"]:
+        if last[0].get("is_error"):
             return [("tool", "edit_model", {"summary": "Mounting plate", "edits": [{"old": "Hole(HOLE / 0)", "new": "Hole(HOLE / 2)"}]})]
-        assert any(b["type"] == "image" for b in last[0]["content"]), "no picture of the model"
+        assert any(b["type"] == "image" for b in (*last[0]["content"], *last)), "no picture of the model"
         if "models" in str(last[0]["content"]) or "slot" in str(messages[-3]["content"][-1].get("text")):
             return [("text", "The slot is in.")]
         return [("text", "Here is a **60 mm plate** with two holes:\n- 10 mm holes\n- 30 mm apart")]
     said = last[-1]["text"]
+    if "remember" in said:
+        everything = json.dumps(messages)
+        return [("text", "I remember." if "Mounting plate" in everything and "Make it longer" in everything else "I forgot.")]
     if "longer" in said:
         return [("text", "Making it longer."), ("tool", "edit_model", {"summary": "Longer, 80 mm", "version": 1, "edits": [{"old": "= 60,", "new": "= 80,"}]})]
     if "slowly" in said:
@@ -45,11 +49,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); m = body["messages"]
         # The history must only ever grow, or real Claude rejects its own earlier thinking.
-        setup = {k: body[k] for k in ("system", "tools", "model", "output_config")}
+        setup = {k: body.get(k) for k in ("system", "tools", "model", "output_config")}
         kept = [s for s in seen if m[:len(s["messages"])] == s["messages"] and s["setup"] == setup]
         seen.append({"messages": m, "setup": setup, "grew": len(m) == 1 or bool(kept), "model": body["model"], "beta": self.headers.get("anthropic-beta"),
-                     "fallbacks": body.get("fallbacks"), "key": self.headers.get("x-api-key")})
-        self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+                     "fallbacks": body.get("fallbacks"), "key": self.headers.get("x-api-key"), "auth": self.headers.get("authorization"), "names": [t["name"] for t in body.get("tools", [])]})
+        now = str(int(time.time()) + 7200)
+        limit = {"status": "allowed", "reset": now, "representative-claim": "five_hour", "5h-status": "allowed", "5h-reset": now, "5h-utilization": "0.42"}
+        if "use up the limit" in json.dumps(m[-3:]):
+            out = json.dumps({"type": "error", "error": {"type": "rate_limit_error", "message": "Too much."}}).encode(); self.send_response(429)
+            for k, v in (limit | {"status": "rejected", "5h-status": "rejected", "5h-utilization": "1.0"}).items():
+                self.send_header("anthropic-ratelimit-unified-" + k, v)
+            self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out); return
+        self.send_response(200); self.send_header("Content-Type", "text/event-stream")
+        for k, v in limit.items() if "oauth" in (self.headers.get("anthropic-beta") or "") else ():
+            self.send_header("anthropic-ratelimit-unified-" + k, v)
+        self.end_headers()
+        names = {t["name"].split("__")[-1]: t["name"] for t in body.get("tools", [])}
 
         def send(type, **d):
             self.wfile.write(f"event: {type}\ndata: {json.dumps({'type': type, **d})}\n\n".encode()); self.wfile.flush()
@@ -65,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
                 for k in range(0, len(b[1]), 12):
                     send("content_block_delta", index=i, delta={"type": "text_delta", "text": b[1][k:k + 12]})
             else:
-                send("content_block_start", index=i, content_block={"type": "tool_use", "id": f"toolu_{len(seen)}", "name": b[1], "input": {}})
+                send("content_block_start", index=i, content_block={"type": "tool_use", "id": f"toolu_{len(seen)}", "name": names[b[1]], "input": {}})
                 raw = json.dumps(b[2])
                 for k in range(0, len(raw), 60):
                     send("content_block_delta", index=i, delta={"type": "input_json_delta", "partial_json": raw[k:k + 60]})
