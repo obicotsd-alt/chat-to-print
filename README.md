@@ -14,7 +14,7 @@ You need a 64-bit Intel or AMD machine (Bambu Studio has no ARM build for Linux)
 - **Your own Claude plan** (Pro, Max or higher). The app runs Claude Code on your server, signed in as you, and messages count toward your plan's normal limits, shared with claude.ai. On any computer with [Claude Code](https://code.claude.com/docs/en/setup), run `claude setup-token`, approve it in the browser, and put the token it prints in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. It lasts a year. This is for your own use only: Anthropic doesn't allow sharing a plan, so if other people will use the site, use an API key.
 - **A [Claude API key](https://platform.claude.com)**, billed by use and separate from a plan. Put it in `.env` as `ANTHROPIC_API_KEY`.
 
-- **A model on another computer on your network**, in LM Studio, Ollama or anything else with the OpenAI chat API. See [Local AI](#local-ai).
+- **A model on another computer on your network**, in Unsloth, LM Studio, Ollama or anything else with the OpenAI chat API. See [Local AI](#local-ai).
 
 The switch applies to everyone using the site, from the next message on. Existing designs carry on with whichever AI you choose. If a token and a key are both filled in, the plan is used until you switch.
 
@@ -32,9 +32,9 @@ To update: `git pull && docker compose up -d --build`. Designs live in the `chat
 
 ## Local AI
 
-1. On the computer with the model, start its server and let it accept connections from the network. In LM Studio: *Developer*, start the server, and turn on *Serve on Local Network* in its settings. For Ollama: set `OLLAMA_HOST=0.0.0.0`. Allow the port (LM Studio 1234, Ollama 11434) through that computer's firewall, for your home network only.
+1. On the computer with the model, start its server and let it accept connections from the network. In LM Studio: *Developer*, start the server, and turn on *Serve on Local Network* in its settings. In Unsloth: *Settings > API > Remote & LAN*, press *Start* under *LAN access*, and create an API key. For Ollama: set `OLLAMA_HOST=0.0.0.0`. Allow the port (LM Studio 1234, Unsloth usually 8888, Ollama 11434) through that computer's firewall, for your home network only.
 2. Load a model that supports **tool use**, with a context length of at least 16,000 tokens (32,000 is better). The usual default of 4,096 is too short. A model that also sees pictures can use your photos and check its own designs.
-3. On the page, choose *Local AI* at the top right, enter the address, such as `http://192.168.1.50:1234`, and pick the model.
+3. On the page, choose *Local AI* at the top right, enter the address, such as `http://192.168.1.50:1234`, and the key if it has one, and pick the model.
 
 Your messages and photos then stay on your network. Expect weaker designs than from Claude, especially from small models: check the measurements before you print.
 

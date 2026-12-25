@@ -88,13 +88,14 @@ async function findModels() {
   const f = $("#local-form"), b = $("#find"); b.disabled = true; b.textContent = "Looking…"; $("#local-error").textContent = ""; $("#found").hidden = true;
   try {
     const r = await post("ai/models", { url: f.url.value, key: f.key.value }); found = r.models; found.room = r.room;
-    f.model.replaceChildren(...found.map(m => new Option(m.id, m.id))); if (found.some(m => m.id === design.ai.local?.model)) f.model.value = design.ai.local.model;
+    f.model.replaceChildren(...found.map(m => new Option(m.loaded ? `${m.id} (loaded)` : m.id, m.id))); if (found.some(m => m.id === design.ai.local?.model)) f.model.value = design.ai.local.model;
     $("#found").hidden = false; modelNote();
   } catch (err) { $("#local-error").textContent = err.message; }
   b.disabled = false; b.textContent = "Find models";
 }
 function modelNote() {
   const m = found.find(o => o.id === $("#local-form").model.value) ?? {}, notes = [];
+  if (m.load_first) notes.push("This model isn't loaded. Load it in Unsloth first, or let Unsloth switch models by request in its API settings.");
   if (m.tools === false) notes.push("This model isn't made for tool use, which this app needs. Another one will work better.");
   if (m.room && m.room < found.room) notes.push(`It is loaded with room for ${m.room} tokens. Load it with at least ${found.room}, or it will lose track.`);
   if (m.pictures === false) notes.push("It can't see photos or check its own designs by eye.");

@@ -30,7 +30,9 @@ def run(browser):
     find("localhost:1234"); expect(problem).to_contain_text("would mean the server this site runs on")
     find("fake:7001"); expect(problem).to_contain_text("Couldn't connect to fake:7001", timeout=20000)
     find("fake:7000"); expect(problem).to_contain_text("wants a key")
-    find("fake:7000", "local-key"); expect(form.locator("[name=model] option")).to_have_text(["small-1", "chatty-1"]); expect(page.locator("#model-note")).to_contain_text("room for 4096 tokens")
+    find("fake:7000/unsloth/v1"); expect(form.locator("[name=model] option")).to_have_text(["awake-GGUF (loaded)", "asleep-GGUF"]); note = page.locator("#model-note")
+    expect(note).to_contain_text("room for 8192 tokens"); expect(note).not_to_contain_text("photos"); page.screenshot(path=SHOTS / "unsloth.png"); form.locator("[name=model]").select_option("asleep-GGUF"); expect(note).to_contain_text("isn't loaded"); expect(note).not_to_contain_text("room for")
+    find("fake:7000", "local-key"); expect(form.locator("[name=model] option")).to_have_text(["small-1 (loaded)", "chatty-1"]); expect(page.locator("#model-note")).to_contain_text("room for 4096 tokens")
     page.screenshot(path=SHOTS / "local-settings.png"); page.click("#use-local"); expect(form).to_be_hidden(); expect(page.locator("#ai")).to_have_value("local"); expect(page.locator("#ai option:checked")).to_have_text("Local: small-1")
 
     # It builds. The block was drawn far from the middle, and still sits in the middle of the plate, where it can be measured.

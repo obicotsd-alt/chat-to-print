@@ -41,24 +41,29 @@ def unreachable(url):
 
 
 async def models(url, key):
-    """The models on offer, with what LM Studio or Ollama says about each."""
+    """The models on offer, with what Unsloth, LM Studio or Ollama says about each."""
     root = url.removesuffix("/v1"); known = {}
 
     async def ask(method, address, **k):
         try:
-            r = await http.request(method, address, timeout=15, **k); return r.json() if r.status_code == 200 else None
+            r = await http.request(method, address, timeout=15, **k); out = r.json() if r.status_code == 200 else None; return out if isinstance(out, dict) else None
         except (httpx.HTTPError, ValueError):
             return None
     async with connect(key) as http:
         try:
-            r = await http.get(f"{url}/models", timeout=15); names = [str(m["id"]) for m in r.json()["data"]] if r.status_code == 200 else None
+            r = await http.get(f"{url}/models", timeout=15); rows = r.json()["data"] if r.status_code == 200 else None; names = None if rows is None else [str(m["id"]) for m in rows]
         except httpx.HTTPError:
             raise unreachable(url)
         except (ValueError, KeyError, TypeError):
             names = None
         if names is None:
             raise LocalError("That AI server wants a key, or a different one." if r.status_code in (401, 403) else "Something answered there, but it isn't an AI server with the OpenAI chat API.")
-        lm = await ask("GET", f"{root}/api/v1/models")
+        unsloth = any("loaded" in m for m in rows)   # it says everything in the list itself
+        for m in rows if unsloth else []:
+            can = m.get("capabilities") or {}
+            known[m["id"]] = {"kind": m.get("task") or "llm", "tools": can.get("tools"), "pictures": can.get("vision"), "room": m.get("context_length") if m.get("loaded") else None,
+                              "loaded": bool(m.get("loaded")), "load_first": not m.get("loaded")}
+        lm = None if unsloth else await ask("GET", f"{root}/api/v1/models")
         for m in (lm or {}).get("models") or []:
             can = m.get("capabilities") or {}; loaded = m.get("loaded_instances") or []
             info = {"kind": m.get("type"), "tools": can.get("trained_for_tool_use"), "pictures": can.get("vision")}
@@ -66,7 +71,7 @@ async def models(url, key):
             for i in loaded:
                 known[i.get("id")] = info | {"room": (i.get("config") or {}).get("context_length"), "loaded": True}
                 known[m.get("key")] = known[i.get("id")]
-        if not lm and await ask("GET", f"{root}/api/version"):   # Ollama
+        if not unsloth and not lm and await ask("GET", f"{root}/api/version"):   # Ollama
             shows = await asyncio.gather(*(ask("POST", f"{root}/api/show", json={"model": n}) for n in names[:40]))
             running = {m.get("name"): m.get("context_length") for m in ((await ask("GET", f"{root}/api/ps")) or {}).get("models") or []}
             for n, s in zip(names, shows):

@@ -46,6 +46,9 @@ def plan(messages):
 OFF_CENTER = "from build123d import *\nresult = Pos(100, 50, 30) * Box(30, 20, 10)\n"
 MODELS = {"models": [{"type": "embedding", "key": "words-1"}, {"type": "llm", "key": "small-1", "capabilities": {"vision": False, "trained_for_tool_use": True}, "loaded_instances": [{"id": "small-1", "config": {"context_length": 4096}}]},
                      {"type": "llm", "key": "chatty-1", "capabilities": {"vision": False, "trained_for_tool_use": False}, "loaded_instances": []}]}
+UNSLOTH = {"object": "list", "data": [
+    {"id": "asleep-GGUF", "loaded": False, "max_context_length": 131072, "capabilities": {"vision": True, "tools": True}}, {"id": "voice-GGUF", "loaded": False, "task": "text-to-speech"},
+    {"id": "awake-GGUF", "loaded": True, "context_length": 8192, "max_context_length": 262144, "capabilities": {"vision": True, "tools": True}}]}
 local = []
 
 
@@ -70,6 +73,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/v1/models", "/api/v1/models"):
             out, code = ({"data": [{"id": x["key"]} for x in MODELS["models"]]} if self.path == "/v1/models" else MODELS), 200 if self.headers.get("Authorization") == "Bearer local-key" else 401
+        elif self.path == "/unsloth/v1/models":
+            out, code = UNSLOTH, 200
         else:
             out, code = local if self.path == "/local" else seen, 200
         self.send_response(code); self.end_headers(); self.wfile.write(json.dumps(out).encode())
