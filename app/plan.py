@@ -6,9 +6,10 @@ commands here; it only gets this app's design tools, over a link that works for 
 import asyncio, json, os, secrets, signal, uuid
 
 import agent
+import ai
 import store
 
-TOKEN = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
+TOKEN = ai.TOKEN
 HOME = store.ROOT / "claude"
 WORK = HOME / "empty"
 IDLE = 1800   # seconds without a word before giving up; a build can take a few minutes

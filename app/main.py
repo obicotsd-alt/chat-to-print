@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 
-import agent, plan
+import agent, ai, local, plan
 from store import Design, secret
 
 register_heif_opener()
@@ -73,6 +73,47 @@ async def tools(key: str, request: Request):
     return JSONResponse(out) if out else Response(status_code=202)
 
 
+def ai_changed():
+    for d in Design.open_ones.values():
+        d.send("ai", ai=ai.public())
+    return ai.public()
+
+
+@app.post("/api/ai")
+async def choose_ai(request: Request):
+    use = (await request.json()).get("use")
+    if use not in ("plan", "api", "local") or not ai.ready(use):
+        raise HTTPException(409, "That one isn't set up yet.")
+    ai.save(use=use); return ai_changed()
+
+
+def local_choice(given):
+    """The address and key someone entered. A saved key is only ever used with the address it was saved for."""
+    try:
+        url = local.address(given.get("url", ""))
+    except local.LocalError as e:
+        raise HTTPException(422, str(e))
+    old = ai.saved.get("local") or {}
+    return url, str(given.get("key") or "").strip() or (old.get("key", "") if old.get("url") == url else "")
+
+
+@app.post("/api/ai/models")
+async def local_models(request: Request):
+    url, key = local_choice(await request.json())
+    try:
+        return {"url": url, "models": await local.models(url, key), "room": local.ROOM}
+    except local.LocalError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/api/ai/local")
+async def save_local(request: Request):
+    given = await request.json(); url, key = local_choice(given); model = str(given.get("model") or "").strip()
+    if not model:
+        raise HTTPException(422, "Choose a model.")
+    ai.save(local={"url": url, "key": key, "model": model}, use="local"); return ai_changed()
+
+
 @app.get("/api/designs")
 def designs():
     return Design.list()
@@ -105,7 +146,7 @@ async def events(id: str, request: Request):
     async def feed():
         q = asyncio.Queue(); d.listeners.add(q)
         try:
-            yield f"data: {json.dumps({'type': 'state', **d.state, 'use': agent.USE, 'live': d.live, 'busy': bool(d.task)})}\n\n"
+            yield f"data: {json.dumps({'type': 'state', **d.state, 'ai': ai.public(), 'live': d.live, 'busy': bool(d.task)})}\n\n"
             while True:
                 try:
                     yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 20))}\n\n"

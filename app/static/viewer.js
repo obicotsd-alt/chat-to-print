@@ -19,7 +19,8 @@ export class Viewer {
     const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(-0.5, 0.7, 1); this.camera.add(sun); this.scene.add(this.camera);
     const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const grid = new THREE.GridHelper(256, 16, dark ? 0x5a6478 : 0xaab2c0, dark ? 0x343b49 : 0xd9dee7); grid.rotation.x = Math.PI / 2; grid.position.z = -0.05; this.scene.add(grid);
-    this.marksGroup = new THREE.Group(); this.scene.add(this.marksGroup);
+    // Everything about the model sits in a holder that puts it in the middle of the plate. Its own coordinates stay as Claude knows them.
+    this.holder = new THREE.Group(); this.scene.add(this.holder); this.marksGroup = new THREE.Group(); this.holder.add(this.marksGroup);
     this.tag = document.createElement("div"); this.tag.className = "dimension"; this.tag.hidden = true; box.append(this.tag);
     this.watch = new ResizeObserver(() => this.resize()); this.watch.observe(box); this.resize(); this.listen();
     // The browser can take 3D graphics away, for example after a graphics driver crash. It often gives them back.
@@ -38,7 +39,7 @@ export class Viewer {
   }
 
   show(data, keepCamera) {
-    if (this.solid) { this.scene.remove(this.solid, this.lines); this.solid.geometry.dispose(); this.lines.geometry.dispose(); }
+    if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid.geometry.dispose(); this.lines.geometry.dispose(); }
     this.model = data; this.clear();
     const pos = new Float32Array(data.positions), geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -47,16 +48,17 @@ export class Viewer {
     const seg = []; for (const e of data.edges) for (let i = 1; i < e.pts.length; i++) seg.push(...e.pts[i - 1], ...e.pts[i]);
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(seg, 3));
     this.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1d2a40 }));
-    this.scene.add(this.solid, this.lines);
+    this.holder.add(this.solid, this.lines);
     // Corners to snap to: the ends of every edge, and the centers of circles.
     const seen = new Map(), put = (p, center) => seen.set(p.map(v => v.toFixed(3)).join(), { p, center });
     for (const e of data.edges) { if (!e.full) { put(e.pts[0]); put(e.pts[e.pts.length - 1]); } }
     for (const e of data.edges) if (e.type === "CIRCLE") { const k = e.center.map(v => v.toFixed(3)).join(); if (!seen.has(k)) put(e.center, true); }
     this.corners = [...seen.values()].slice(0, 20000);
-    geo.computeBoundingBox(); if (!keepCamera) this.fit(); this.draw();
+    geo.computeBoundingBox(); const b = geo.boundingBox; this.holder.position.set(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z); this.holder.updateMatrixWorld(true);
+    if (!keepCamera) this.fit(); this.draw();
   }
 
-  reset() { if (this.solid) { this.scene.remove(this.solid, this.lines); this.solid = null; } this.clear(); }
+  reset() { if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid = null; } this.clear(); }
   close() { this.watch.disconnect(); this.controls.dispose(); this.renderer.dispose(); this.renderer.domElement.remove(); this.tag.remove(); }
 
   // Smooth shading inside each face, sharp between faces.
@@ -77,7 +79,7 @@ export class Viewer {
 
   fit(dir) {
     if (!this.solid) return;
-    const box = this.solid.geometry.boundingBox, c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+    const box = this.solid.geometry.boundingBox, c = box.getCenter(new THREE.Vector3()).add(this.holder.position), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
     const d = dir ? vec(dir) : this.camera.position.clone().sub(this.controls.target).normalize();
     const angle = Math.min(this.camera.fov, 2 * Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect) * 180 / Math.PI);
     this.controls.target.copy(c); this.camera.position.copy(c).addScaledVector(d.normalize(), r / Math.sin(angle * Math.PI / 360) * 1.08);
@@ -93,8 +95,10 @@ export class Viewer {
     });
   }
 
+  placed(p) { return vec(p).add(this.holder.position); }   // where a point of the model is on the plate
+
   screen(p) {
-    const v = vec(p).project(this.camera), w = this.box.clientWidth, h = this.box.clientHeight;
+    const v = this.placed(p).project(this.camera), w = this.box.clientWidth, h = this.box.clientHeight;
     return v.z > 1 ? null : [(v.x + 1) * w / 2, (1 - v.y) * h / 2];
   }
 
@@ -106,7 +110,7 @@ export class Viewer {
   // True unless the model is in front of p.
   visible(p) {
     const s = this.screen(p); if (!s) return false;
-    const hit = this.cast(...s), far = vec(p).distanceTo(this.camera.position);
+    const hit = this.cast(...s), far = this.placed(p).distanceTo(this.camera.position);
     return !hit || hit.distance > far - Math.max(0.15, far * 0.002);
   }
 
@@ -118,7 +122,7 @@ export class Viewer {
         .filter(o => o.d < (want === "point" ? 24 : 9) * grow).sort((a, b) => a.d - b.d).slice(0, 12);
       // A circle's center floats in a hole, so nothing hides it; a corner has to be in view.
       for (const o of near) if (o.c.center ? want === "point" : this.visible(o.c.p)) return { kind: "point", p: o.c.p };
-      if (want === "point") { const h = this.cast(x, y); return h ? { kind: "point", p: h.point.toArray() } : null; }
+      if (want === "point") { const h = this.cast(x, y); return h ? { kind: "point", p: h.point.sub(this.holder.position).toArray() } : null; }
     }
     if (want === "all" || want === "edge") {
       const near = [];

@@ -40,7 +40,7 @@ function open(id) {
 
 function handle(m) {
   if (m.type === "state") {
-    const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; cost(); drawVersions();
+    const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; cost(); drawAi(); drawVersions();
     $("#log").replaceChildren(); if (!m.chat.length) hello(); m.chat.forEach(add);
     busy(m.busy, m.live.status); if (m.live.text) stream(m.live.text);
     if (!m.versions.length) clearView(); else if (!same || !shown) show(m.versions.at(-1).n); else drawVersions();
@@ -52,6 +52,7 @@ function handle(m) {
   else if (m.type === "status") busy(true, m.text);
   else if (m.type === "version") { design.versions.push(m.version); show(m.version.n); }
   else if (m.type === "cost") { design.cost = m.cost; cost(); }
+  else if (m.type === "ai") { design.ai = m.ai; cost(); drawAi(); }
   else if (m.type === "plan") { design.plan = m.plan; cost(); }
   else if (m.type === "name") { design.name = m.name; $("#name").textContent = m.name; }
   else if (m.type === "done") { live?.remove(); live = null; busy(false); }
@@ -59,10 +60,54 @@ function handle(m) {
 const clock = s => new Date(s * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 function cost() {
   const c = $("#cost"), used = Object.entries(design.plan?.used ?? {});
-  if (design.use !== "plan") { c.textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; c.title = "Estimated cost of this design's chat with Claude"; return; }
-  c.textContent = design.plan?.extra ? "Using paid extra usage" : used.length ? used.map(([k, [p]]) => `${k} limit ${p}% used`).join(", ") : "Your Claude plan";
+  if (design.ai.use === "local" || !design.ai.use) { c.textContent = c.title = ""; return; }
+  if (design.ai.use === "api") { c.textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; c.title = "Estimated cost of this design's chat with Claude"; return; }
+  c.textContent = design.plan?.extra ? "Using paid extra usage" : used.length ? used.map(([k, [p]]) => `${k} limit ${p}% used`).join(", ") : "";
   c.title = used.map(([k, [, t]]) => t ? `${k} limit resets ${clock(t)}` : "").filter(Boolean).join("\n") || "Messages count toward your Claude plan's limits";
 }
+
+// ---- Which AI answers
+function drawAi() {
+  const a = design.ai, s = $("#ai"), item = (value, label, off) => { const o = new Option(label, value); o.disabled = !!off; return o; };
+  s.replaceChildren(item("plan", a.plan ? "Claude plan" : "Claude plan (add a token in .env)", !a.plan), item("api", a.api ? "Claude API (paid by use)" : "Claude API (add a key in .env)", !a.api),
+    item("local", a.local ? `Local: ${a.local.model}` : "Local AI (set up…)"), ...(a.local ? [item("settings", "Local AI settings…")] : []));
+  if (!a.use) { const o = item("", "Choose an AI", true); o.hidden = true; s.prepend(o); }
+  s.value = a.use ?? "";
+}
+$("#ai").onchange = async e => {
+  const use = e.target.value; drawAi();   // shows the change once the server has made it
+  if (use === "settings" || (use === "local" && !design.ai.local)) return localSettings();
+  try { design.ai = await post("ai", { use }); cost(); drawAi(); } catch (err) { add({ role: "error", text: err.message }); bottom(true); }
+};
+let found = [];
+function localSettings() {
+  const f = $("#local-form"), l = design.ai.local; f.reset(); f.url.value = l?.url.replace(/\/v1$/, "") ?? ""; f.key.placeholder = l?.has_key ? "Saved" : ""; $("#found").hidden = true; $("#local-error").textContent = ""; $("#local").showModal();
+  if (l) findModels();
+}
+async function findModels() {
+  const f = $("#local-form"), b = $("#find"); b.disabled = true; b.textContent = "Looking…"; $("#local-error").textContent = ""; $("#found").hidden = true;
+  try {
+    const r = await post("ai/models", { url: f.url.value, key: f.key.value }); found = r.models; found.room = r.room;
+    f.model.replaceChildren(...found.map(m => new Option(m.id, m.id))); if (found.some(m => m.id === design.ai.local?.model)) f.model.value = design.ai.local.model;
+    $("#found").hidden = false; modelNote();
+  } catch (err) { $("#local-error").textContent = err.message; }
+  b.disabled = false; b.textContent = "Find models";
+}
+function modelNote() {
+  const m = found.find(o => o.id === $("#local-form").model.value) ?? {}, notes = [];
+  if (m.tools === false) notes.push("This model isn't made for tool use, which this app needs. Another one will work better.");
+  if (m.room && m.room < found.room) notes.push(`It is loaded with room for ${m.room} tokens. Load it with at least ${found.room}, or it will lose track.`);
+  if (m.pictures === false) notes.push("It can't see photos or check its own designs by eye.");
+  $("#model-note").textContent = notes.join(" ");
+}
+$("#local-form").model.onchange = modelNote;
+$("#local-form").url.oninput = $("#local-form").key.oninput = () => { $("#found").hidden = true; };
+$("#local-form").onsubmit = e => { e.preventDefault(); findModels(); };
+$("#use-local").onclick = async () => {
+  const f = $("#local-form");
+  try { design.ai = await post("ai/local", { url: f.url.value, key: f.key.value, model: f.model.value }); cost(); drawAi(); $("#local").close(); } catch (err) { $("#local-error").textContent = err.message; }
+};
+
 function busy(on, text) { $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
 
 // ---- Chat
@@ -206,7 +251,8 @@ $("#slice-form").onsubmit = async e => {
     const phone = /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
     const studio = /Mac/.test(navigator.platform) ? `bambustudioopen://${encodeURIComponent(url)}` : `bambustudio://open?file=${encodeURIComponent(url)}`;
     if (phone) out.append(save(true), el("small", "", "Bambu Studio runs on a computer. Open this page there to print, or send the file to it."));
-    else out.append(link("Print: open in Bambu Studio", studio, true), save(), el("small", "", "Bambu Studio will say the file isn't from a trusted site, because it comes from your own server. Choose Yes, then press Print plate. If nothing opens, download the file and open it there."));
+    else out.append(link("Print: open in Bambu Studio", studio, true), save(), el("small", "", "Your browser may ask to open Bambu Studio: allow it. Bambu Studio then says the file isn't from a trusted site, because it comes from your own server. Choose Yes, then press Print plate."),
+      el("small", "", /Win/.test(navigator.platform) ? "If nothing opens, Bambu Studio's Windows installer hasn't been run on this computer (the zip version doesn't set up these links). Run it once, or download the file and open it in Bambu Studio." : "If nothing opens, download the file and open it in Bambu Studio."));
   } catch (err) { out.append(el("p", "error", err.message)); }
   go.disabled = false; go.textContent = "Slice";
 };

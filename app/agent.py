@@ -4,6 +4,8 @@ from pathlib import Path
 
 import anthropic
 
+import ai
+
 MODEL = os.environ.get("CLAUDE_MODEL") or "claude-opus-5-6"
 EFFORT = os.environ.get("CLAUDE_EFFORT") or "medium"
 WORKER = os.environ.get("WORKER_URL", "http://worker:9000")
@@ -71,13 +73,7 @@ TOOLS = [
 for t in TOOLS:
     t["eager_input_streaming"] = True
 
-KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-client = anthropic.AsyncAnthropic(api_key=KEY) if KEY else None
-USE = (os.environ.get("CLAUDE_USE") or "").strip().lower() or ("plan" if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() else "api")
-if USE not in ("plan", "api"):
-    raise SystemExit("CLAUDE_USE in .env must be plan or api.")
-if not (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() if USE == "plan" else KEY):
-    raise SystemExit("Set CLAUDE_CODE_OAUTH_TOKEN in .env to use your Claude plan, or ANTHROPIC_API_KEY to use an API key.")
+client = anthropic.AsyncAnthropic(api_key=ai.KEY) if ai.KEY else None
 
 
 def setup(d):
@@ -220,11 +216,11 @@ async def ask_claude(d, s):
         return await stream.get_final_message()
 
 
-def missed(d):
-    """What was said through the other way of reaching Claude (plan or API), or before its record was lost."""
+def missed(d, use):
+    """What was said while another AI was in use, or before this one's record was lost."""
     chat, seen = d.state["chat"], d.state.setdefault("seen", {})
-    since = seen.get(USE, len(chat) - 1 if USE == "api" and d.api else 0)
-    if USE == "plan" and not plan.setup(d)[1]:
+    since = seen.get(use, len(chat) - 1 if use == "api" and d.api else 0)
+    if (use == "plan" and not plan.setup(d)[1]) or (use == "local" and not local.history_file(d).exists()):
         since = 0
     lines = [{"user": "Person: ", "assistant": "You: ", "build": f"Version {i.get('n')} was built: "}[i["role"]] + i["text"] for i in chat[since:-1] if i["role"] != "error"]
     if not lines:
@@ -234,16 +230,19 @@ def missed(d):
 
 async def turn(d, content, models=()):
     """Handles one message from the person: opens attached models, then hands it to Claude."""
-    error = resets = None; earlier = missed(d)
+    error = resets = None; use = ai.use()   # a switch on the page during the work counts from the next message
     try:
+        if not use:
+            raise CantOpen("No AI is set up yet. Choose one at the top right.")
+        earlier = missed(d, use)
         opened = []
         for name in models:
             opened += await open_model(d, name)
         d.status("Thinking")
-        error = await (plan.talk if USE == "plan" else talk)(d, earlier + opened + content)
+        error = await {"plan": plan.talk, "api": talk, "local": local.talk}[use](d, earlier + opened + content)
     except asyncio.CancelledError:
         error = "Stopped."
-    except (CantOpen, plan.PlanError) as e:
+    except (CantOpen, plan.PlanError, local.LocalError) as e:
         error, resets = str(e), getattr(e, "resets", None)
     except anthropic.AuthenticationError:
         error = "Claude didn't accept the API key. Check ANTHROPIC_API_KEY in the .env file on the server, then restart."
@@ -261,7 +260,8 @@ async def turn(d, content, models=()):
         d.task = None; d.live.update(status="", text="")
         if error:
             d.say({"role": "error", "text": error} | ({"resets": resets} if resets else {}))
-        d.state.setdefault("seen", {})[USE] = len(d.state["chat"])
+        if use:
+            d.state.setdefault("seen", {})[use] = len(d.state["chat"])
         d.save(); d.keep_draft(); d.send("done")
 
 
@@ -311,4 +311,4 @@ async def talk(d, content):
     return error
 
 
-import plan  # noqa: E402  last, because it uses this file
+import local, plan  # noqa: E402, E401  last, because they use this file

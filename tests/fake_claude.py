@@ -42,12 +42,55 @@ def plan(messages):
     return [("tool", "build_model", {"summary": "Broken", "code": PLATE.format(L=60).replace("HOLE / 2", "HOLE / 0")})]
 
 
+# ---- The same address also plays LM Studio, with a small model that sees no pictures and has little room.
+OFF_CENTER = "from build123d import *\nresult = Pos(100, 50, 30) * Box(30, 20, 10)\n"
+MODELS = {"models": [{"type": "embedding", "key": "words-1"}, {"type": "llm", "key": "small-1", "capabilities": {"vision": False, "trained_for_tool_use": True}, "loaded_instances": [{"id": "small-1", "config": {"context_length": 4096}}]},
+                     {"type": "llm", "key": "chatty-1", "capabilities": {"vision": False, "trained_for_tool_use": False}, "loaded_instances": []}]}
+local = []
+
+
+def local_answer(m):
+    """An error text, or (text, tool call)."""
+    if "image_url" in json.dumps(m):
+        return "this model does not support images"
+    last = m[-1]["content"]; everything = json.dumps(m)
+    if m[-1]["role"] == "user" and "picture that goes with that result" in last:
+        assert m[-2]["role"] == "tool" and "Size 30.00 x 20.00 x 10.00" in m[-2]["content"]
+        return "<think>All good.</think>Your block is ready.", None
+    if "crowded" in last:
+        return "The number of tokens exceeds the context length" if "A small block" in last or sum(x["role"] == "user" for x in m) > 1 else ("There is room again.", None)
+    if "remember" in last:
+        return ("I remember." if "A small block" in everything else "I forgot."), None
+    if "script" in last:
+        return "```python\nresult = None\n```", None
+    return "", ("build_model", {"summary": "Block", "code": OFF_CENTER})
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(seen).encode())
+        if self.path in ("/v1/models", "/api/v1/models"):
+            out, code = ({"data": [{"id": x["key"]} for x in MODELS["models"]]} if self.path == "/v1/models" else MODELS), 200 if self.headers.get("Authorization") == "Bearer local-key" else 401
+        else:
+            out, code = local if self.path == "/local" else seen, 200
+        self.send_response(code); self.end_headers(); self.wfile.write(json.dumps(out).encode())
+
+    def do_local(self, body):
+        local.append({"auth": self.headers.get("Authorization"), "messages": body["messages"], "model": body["model"]}); a = local_answer(body["messages"])
+        self.send_response(400 if isinstance(a, str) else 200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+        if isinstance(a, str):
+            self.wfile.write(json.dumps({"error": a}).encode()); return
+        deltas = [{"content": a[0][i:i + 5]} for i in range(0, len(a[0]), 5)]
+        if a[1]:
+            raw = json.dumps(a[1][1]); deltas.append({"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": a[1][0], "arguments": ""}}]})
+            deltas += [{"tool_calls": [{"index": 0, "function": {"arguments": raw[i:i + 30]}}]} for i in range(0, len(raw), 30)]
+        for x in deltas:
+            self.wfile.write(f"data: {json.dumps({'choices': [{'index': 0, 'delta': x}]})}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); m = body["messages"]
+        if self.path == "/v1/chat/completions":
+            return self.do_local(body)
         # The history must only ever grow, or real Claude rejects its own earlier thinking.
         setup = {k: body.get(k) for k in ("system", "tools", "model", "output_config")}
         kept = [s for s in seen if m[:len(s["messages"])] == s["messages"] and s["setup"] == setup]

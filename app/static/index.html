@@ -21,7 +21,8 @@
   <header>
     <button id="open-designs" aria-haspopup="dialog">Designs</button>
     <h1 id="name"></h1>
-    <span id="cost" title="Estimated cost of this design's chat with Claude"></span>
+    <span id="cost"></span>
+    <select id="ai" aria-label="AI to use" title="AI to use"></select>
     <button id="slice" class="primary" disabled>Slice &amp; print</button>
   </header>
   <main>
@@ -56,6 +57,22 @@
 </div>
 
 <dialog id="designs"><div class="top"><h2>Designs</h2><button data-close>Close</button></div><button id="new" class="primary">New design</button><ul id="design-list"></ul></dialog>
+
+<dialog id="local">
+  <div class="top"><h2>Local AI</h2><button data-close>Close</button></div>
+  <form id="local-form">
+    <p>Use a model running on another computer on your network, in LM Studio, Ollama or similar.</p>
+    <label>Address of that computer<input name="url" placeholder="http://192.168.1.50:1234" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required></label>
+    <label>Key, if it needs one<input name="key" type="password" autocomplete="off"></label>
+    <button id="find">Find models</button>
+    <div id="found" hidden>
+      <label>Model<select name="model"></select></label>
+      <p id="model-note"></p>
+      <button type="button" class="primary" id="use-local">Use this model</button>
+    </div>
+    <p id="local-error" class="error" role="alert"></p>
+  </form>
+</dialog>
 
 <dialog id="slicer">
   <div class="top"><h2 id="slice-title"></h2><button data-close>Close</button></div>

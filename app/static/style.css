@@ -23,6 +23,7 @@ a { color: var(--blue); }
 header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 header h1 { flex: 1; min-width: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #cost { color: var(--soft); font-size: 14px; white-space: nowrap; }
+header #ai { width: auto; max-width: 240px; text-overflow: ellipsis; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 400px) 1fr; }
 #chat { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
 #view { position: relative; grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -88,8 +89,10 @@ dialog::backdrop { background: #0a0e1688; }
 #design-list li { display: flex; gap: 6px; }
 #design-list .open { flex: 1; min-width: 0; height: auto; padding: 8px 12px; text-align: left; }
 #design-list small { display: block; color: var(--soft); }
-#slice-form { display: grid; gap: 12px; }
-#slice-form label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); }
+#slice-form, #local-form, #found { display: grid; gap: 12px; }
+#local-form p:not(.error) { color: var(--soft); font-size: 14px; }
+#local-form p:empty { display: none; }
+#slice-form label, #local-form label { display: grid; gap: 4px; font-size: 14px; color: var(--soft); }
 #slice-form .check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 16px; }
 #slice-form .check input { width: 20px; height: 20px; }
 .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -104,6 +107,7 @@ dialog::backdrop { background: #0a0e1688; }
   #chat { grid-column: 1; grid-row: 2; border: 0; border-top: 1px solid var(--line); }
   header { gap: 8px; padding: 6px 8px; }
   #cost { display: none; }
+  header #ai { max-width: 112px; font-size: 14px; padding: 8px 4px; }
   #tools button { padding: 0 10px; min-height: 38px; font-size: 14px; }
   /* Under the model instead of over it, with the chat giving up some room. */
   main:has(#panel:not([hidden])) { grid-template-rows: 70% 30%; }
