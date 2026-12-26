@@ -1,63 +1,237 @@
-# Chat to Print
+<p align="center">
+  <img src="docs/images/banner.png" alt="Chat to Print: describe a part, see it in 3D, print it on your Bambu Lab printer" width="100%">
+</p>
 
-Describe a part in a chat, watch it appear in 3D, measure it, ask for changes, then slice it for a Bambu Lab printer. It runs in Docker on your own server, and works from any phone or computer on your network.
+<p align="center">
+  <a href="https://github.com/obicotsd-alt/chat-to-print/actions/workflows/test.yml"><img src="https://github.com/obicotsd-alt/chat-to-print/actions/workflows/test.yml/badge.svg?branch=main" alt="Test status"></a>
+</p>
 
-- **Chat:** say what you want, or attach a photo with a measurement in it, or a 3D model to change, use as a starting point or fit something to (3MF, STL, STEP, OBJ, PLY, OFF, GLB).
-- **Versions:** every change is kept as a button under the model. Open an old one and carry on from there.
-- **Measure:** pick corners, edges, circles and faces for lengths, diameters, areas, distances and angles. What you pick also goes along with your next message, so "make this hole 6 mm" works.
-- **Slice & print:** Bambu Studio's own slicer runs on the server. *Print* opens the sliced file in Bambu Studio on your computer, and you press Print there, so Bambu Cloud and Bambu Handy keep working as usual.
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#choose-your-ai">Choose your AI</a> ·
+  <a href="#printing">Printing</a> ·
+  <a href="#if-something-goes-wrong">Help</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#security-and-privacy">Security</a>
+</p>
 
-## Set up
+Design 3D-printable parts by chatting, with no CAD skills needed. Chat to Print runs in Docker on your own server, and you use it from a browser on any computer, tablet or phone on your network.
 
-You need a 64-bit Intel or AMD machine (Bambu Studio has no ARM build for Linux) with about 8 GB of memory and 10 GB of disk, [Docker Engine with Compose](https://docs.docker.com/engine/install/ubuntu/), and an AI. Use any of these, and switch between them at the top right of the page:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
+  <img src="docs/images/desktop-light.png" alt="The page: a chat on the left, and the battery holder it designed in 3D on the right, with two versions below" width="100%">
+</picture>
 
-- **Your own Claude plan** (Pro, Max or higher). The app runs Claude Code on your server, signed in as you, and messages count toward your plan's normal limits, shared with claude.ai. On any computer with [Claude Code](https://code.claude.com/docs/en/setup), run `claude setup-token`, approve it in the browser, and put the token it prints in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. It lasts a year. This is for your own use only: Anthropic doesn't allow sharing a plan, so if other people will use the site, use an API key.
-- **A [Claude API key](https://platform.claude.com)**, billed by use and separate from a plan. Put it in `.env` as `ANTHROPIC_API_KEY`.
+## How it works
 
-- **A model on another computer on your network**, in Unsloth, LM Studio, Ollama or anything else with the OpenAI chat API. See [Local AI](#local-ai).
+<table>
+  <tr>
+    <th width="33%">1. Describe it</th>
+    <th width="33%">2. Check and change it</th>
+    <th width="33%">3. Slice and print it</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/step-describe.png" alt="A chat message asking for a battery holder, and the reply"></td>
+    <td><img src="docs/images/step-measure.png" alt="Two holes selected on the model, 19 mm apart"></td>
+    <td><img src="docs/images/step-slice.png" alt="The slicing window with print time, weight and a print button"></td>
+  </tr>
+  <tr>
+    <td valign="top">Say what you need and any sizes that matter. The model appears in 3D.</td>
+    <td valign="top">Measure it, click a spot, and say what to change: "make this hole 6 mm".</td>
+    <td valign="top">Your server slices it. Open the result in Bambu Studio and press Print.</td>
+  </tr>
+</table>
 
-The switch applies to everyone using the site, from the next message on. Existing designs carry on with whichever AI you choose. If a token and a key are both filled in, the plan is used until you switch.
+## What you can do
+
+- **Start from a photo.** Include a ruler or a known measurement for scale.
+- **Start from a model.** Attach a 3MF, STL, STEP, OBJ, PLY, OFF or GLB file to change it, or to fit something to it.
+- **Measure anything.** Pick corners, edges, circles and faces to get lengths, diameters, areas, distances and angles.
+- **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
+- **Take the files with you.** Download any version as STL, and as STEP when it has exact geometry.
+- **Pick your AI.** Use a Claude plan, a Claude API key, or a model on your own network.
+
+## Quick start
+
+**You need:**
+
+- A 64-bit Intel or AMD computer to act as the server, with about 8 GB of memory and 10 GB of free disk space. ARM machines such as a Raspberry Pi won't work, because Bambu Studio has no ARM version for Linux.
+- [Docker Engine with Compose](https://docs.docker.com/engine/install/).
+- [An AI to use](#choose-your-ai).
+- A Bambu Lab printer, and Bambu Studio on the computer you print from.
+
+**1. Download it**
 
 ```bash
 git clone https://github.com/obicotsd-alt/chat-to-print.git
 cd chat-to-print
 cp .env.example .env
-nano .env                      # add your plan token or API key, and choose a password
-docker compose up -d --build   # several minutes the first time
 ```
 
-Then open `http://<server address>:8080`.
+**2. Add your details**
 
-To update: `git pull && docker compose up -d --build`. Designs live in the `chat-to-print_designs` volume and survive updates. `docker compose down -v` deletes them.
+Open the settings file with `nano .env` and fill in:
 
-## Local AI
+| Setting | What to enter |
+|---|---|
+| `APP_PASSWORD` | A password you make up, at least 8 characters. You'll use it to sign in. |
+| `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | Your [Claude plan token or API key](#choose-your-ai). Leave both empty to use a local AI. |
 
-1. On the computer with the model, start its server and let it accept connections from the network. In LM Studio: *Developer*, start the server, and turn on *Serve on Local Network* in its settings. In Unsloth: *Settings > API > Remote & LAN*, press *Start* under *LAN access*, and create an API key. For Ollama: set `OLLAMA_HOST=0.0.0.0`. Allow the port (LM Studio 1234, Unsloth usually 8888, Ollama 11434) through that computer's firewall, for your home network only.
-2. Load a model that supports **tool use**, with a context length of at least 16,000 tokens (32,000 is better). The usual default of 4,096 is too short. A model that also sees pictures can use your photos and check its own designs.
-3. On the page, choose *Local AI* at the top right, enter the address, such as `http://192.168.1.50:1234`, and the key if it has one, and pick the model.
+**3. Start it**
 
-Your messages and photos then stay on your network. Expect weaker designs than from Claude, especially from small models: check the measurements before you print.
+```bash
+docker compose up -d --build
+```
+
+The first start takes several minutes. Then open `http://<server address>:8080` and sign in.
+
+**Try this first:** *"A desk holder for 6 AA batteries, with AA on the front"*
+
+> [!TIP]
+> To update later, run `git pull && docker compose up -d --build`. Your designs are kept.
+
+## Choose your AI
+
+| | Best for | Cost | Set up |
+|---|---|---|---|
+| **Claude plan** | People who already have Pro, Max or higher | Counts toward your plan's limits | In `.env` |
+| **Claude API key** | Sharing the site with other people | Billed by use | In `.env` |
+| **Local AI** | Keeping everything on your network | Free, on your own hardware | On the page |
+
+Switch at the top right of the page at any time. The switch applies to everyone using the site, from the next message on.
+
+<details>
+<summary><b>Set up a Claude plan</b></summary>
+<br>
+
+1. On any computer with [Claude Code](https://code.claude.com/docs/en/setup), run `claude setup-token` and approve it in the browser.
+2. Put the token it prints in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. It lasts a year.
+3. Run `docker compose up -d`.
+
+Messages share your plan's normal limits with claude.ai. This is for your own use only: Anthropic doesn't allow sharing a plan, so use an API key if other people will use the site.
+
+</details>
+
+<details>
+<summary><b>Set up a Claude API key</b></summary>
+<br>
+
+1. Create a key at [platform.claude.com](https://platform.claude.com), and set a monthly spend limit there too.
+2. Put it in `.env` as `ANTHROPIC_API_KEY`.
+3. Run `docker compose up -d`.
+
+API use is billed separately from a Claude plan. If you fill in both, the plan is used until you switch.
+
+</details>
+
+<details>
+<summary><b>Set up a local AI</b> (LM Studio, Ollama, Unsloth and others)</summary>
+<br>
+
+This works with anything that offers the OpenAI chat API.
+
+1. On the computer with the model, start its server and let it accept connections from your network:
+
+   | App | What to do | Usual port |
+   |---|---|---|
+   | **LM Studio** | In *Developer*, start the server and turn on *Serve on Local Network* in its settings | 1234 |
+   | **Ollama** | Set `OLLAMA_HOST=0.0.0.0` | 11434 |
+   | **Unsloth** | In *Settings > API > Remote & LAN*, press *Start* under *LAN access*, and create an API key | 8888 |
+
+2. Allow that port through the computer's firewall, for your home network only.
+3. Load a model that supports **tool use**, with a context length of at least 16,000 tokens. 32,000 is better, and the usual default of 4,096 is too short. A model that also sees pictures can use your photos and check its own designs.
+4. On the page, choose *Local AI* at the top right, enter the address, such as `http://192.168.1.50:1234`, and the key if there is one, then pick the model.
+
+Expect weaker designs than from Claude, especially from small models. Check the measurements before you print.
+
+</details>
 
 ## Printing
 
-Click *Print: open in Bambu Studio* on a computer that has it installed. It says the file isn't from a trusted site, because it comes from your server: choose Yes. The sliced file opens, and you print it as usual.
+1. Press **Slice & print**, choose the filament and quality, and press **Slice**.
+2. Press **Print: open in Bambu Studio**.
+3. Bambu Studio warns that the file isn't from a trusted site, because it comes from your own server. Choose **Yes**.
+4. Print as usual. Bambu Cloud and Bambu Handy keep working.
 
-On Windows, Bambu Studio's installer sets up these links; the zip version doesn't. If it stays on *Importing Model*, finish Bambu Studio's first-time setup, including its network plug-in, which Bambu Cloud printing needs too. If nothing opens, use *Download the sliced file* and open that. On Linux, the AppImage has to be registered for `bambustudio://` links first. On a computer with several slicers, another one may have taken those links over.
+> [!NOTE]
+> **On a phone or tablet** you can design, measure and slice, but the last step needs a computer with Bambu Studio. You can also download the sliced file and send it to that computer.
+
+The defaults are for a **P1S with a 0.4 mm nozzle**. For another printer, see [Settings](#settings).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.png">
+    <img src="docs/images/phone-light.png" alt="The same design on a phone" width="280">
+  </picture>
+</p>
+
+## If something goes wrong
+
+| Problem | What to try |
+|---|---|
+| Nothing opens when you press Print | On Windows, install Bambu Studio with its installer, because the zip version doesn't set up these links. On Linux, register the AppImage for `bambustudio://` links. Or download the sliced file and open that. |
+| Bambu Studio stays on *Importing Model* | Finish its first-time setup, including the network plug-in. |
+| A different slicer opens | It has taken over the links. Download the sliced file and open it in Bambu Studio. |
+| The page doesn't load | Run `docker compose ps` to see whether both parts are running, and `docker compose logs --tail 50` to see why not. |
+
+Still stuck? [Open an issue](https://github.com/obicotsd-alt/chat-to-print/issues) and say what you did and what you saw. Leave out your password, token and keys.
 
 ## Settings
 
-All in `.env`: the port, the Claude model and effort, and the default printer, quality, filament and plate. After a change, run `docker compose up -d`. The instructions Claude gets assume a P1S with a 0.4 mm nozzle. For another printer, also edit the printing rules in `app/agent.py`.
+Everything is in `.env`. After a change, run `docker compose up -d`.
 
-## Security
+| Setting | What it does | Default |
+|---|---|---|
+| `PORT` | The port the page uses | `8080` |
+| `CLAUDE_USE` | Which Claude to start with if both are filled in: `plan` or `api` | `plan` |
+| `CLAUDE_MODEL` | The Claude model for new designs | `claude-opus-5-6` |
+| `CLAUDE_EFFORT` | `low` (cheaper), `medium` or `high`, for new designs | `medium` |
+| `PRINTER_PROFILE` | Your printer | `Bambu Lab P1S 0.4 nozzle` |
+| `PROCESS_PROFILE` | Print quality | `0.20mm Standard @BBL X1C` |
+| `FILAMENT_PROFILE` | Filament | `Generic PLA` |
+| `PLATE` | Build plate | `Textured PEI Plate` |
 
-Keep it on your home network. It has one shared password and plain HTTP, so don't forward its port to the internet. For access away from home, use a VPN such as Tailscale.
+Spell the last four exactly as Bambu Studio does. **For a printer other than the P1S**, also edit the printing rules in [`app/agent.py`](app/agent.py), which tell the AI about the printer's size and nozzle.
 
-Claude writes a small program for each model. These run in the `worker` container, which has no internet, no token or API key and no saved designs, and each has time and memory limits.
+> [!WARNING]
+> Your designs live in the `chat-to-print_designs` Docker volume. `docker compose down -v` deletes them for good.
 
-With a plan, Claude Code runs in the `app` container without its own tools: it can't run commands or open files there, only use this app's design tools. The token in `.env` gives access to your plan, so treat it like a password.
+## Security and privacy
 
-Your messages and photos, and pictures of the models, are sent to Anthropic, unless you use a local AI. With a plan, your claude.ai privacy settings apply to them. Everything else stays on your server.
+**Keep it on your home network.** It has one shared password and no encryption, so don't forward its port to the internet. To use it away from home, connect through a VPN such as Tailscale.
 
-## Tests
+- **What leaves your server:** with Claude, your messages, photos and pictures of the models go to Anthropic. With a local AI, they stay on your network.
+- **Your keys:** treat the plan token and API key in `.env` like passwords, and never share or commit that file.
 
-GitHub builds the containers on every push and uses them in a real browser, with a stand-in for Claude (`tests/fake_claude.py`), so tests need no key. They don't cover the quality of real designs, or Bambu Studio opening the link.
+<details>
+<summary><b>How the parts are kept apart</b></summary>
+<br>
+
+```mermaid
+flowchart LR
+    B["Your browser"] <--> A["app<br>page, chat, saved designs"]
+    A <--> C["Claude or your local AI"]
+    A <--> W["worker<br>builds models, slices"]
+    A -. "sliced file" .-> S["Bambu Studio<br>on your computer"]
+    S --> P["Printer"]
+```
+
+The AI writes a small program for each model. These run in the `worker` container, which has no internet, no keys and no saved designs, and each has time and memory limits.
+
+With a Claude plan, Claude Code runs in the `app` container without its own tools. It can't run commands or open files there, and can only use this app's design tools. Your claude.ai privacy settings apply.
+
+</details>
+
+## For developers
+
+| Folder | What's in it |
+|---|---|
+| [`app/`](app) | The web server, the page and the AI connections |
+| [`worker/`](worker) | Building models with [build123d](https://github.com/gumyr/build123d), and slicing with Bambu Studio |
+| [`tests/`](tests) | Browser tests, with a stand-in for Claude |
+
+GitHub builds the containers on every push and tests them in a real browser. The tests need no API key. They don't cover the quality of real designs, or Bambu Studio opening the link.
+
+---
+
+<sub>An independent project, not affiliated with or endorsed by Bambu Lab or Anthropic. AI designs can be wrong: check them before you print, and don't rely on them where a failure could hurt someone.</sub>
