@@ -15,7 +15,7 @@
   <a href="#security-and-privacy">Security</a>
 </p>
 
-Design 3D-printable parts by chatting, with no CAD skills needed. Chat to Print runs in Docker on your own server, and you use it from a browser on any computer, tablet or phone on your network.
+Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Chat to Print runs in Docker on your own server, and you use it from a browser on any computer, tablet or phone on your network.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
@@ -49,7 +49,7 @@ Design 3D-printable parts by chatting, with no CAD skills needed. Chat to Print 
 - **Measure anything.** Pick corners, edges, circles and faces to get lengths, diameters, areas, distances and angles.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
 - **Take the files with you.** Download any version as STL, and as STEP when it has exact geometry.
-- **Pick your AI.** Use a Claude plan, a Claude API key, or a model on your own network.
+- **Pick your AI.** Chat to Print is built for Claude, through your plan or an API key. You can also try a model on your own network, which is experimental.
 
 ## Quick start
 
@@ -75,7 +75,7 @@ Open the settings file with `nano .env` and fill in:
 | Setting | What to enter |
 |---|---|
 | `APP_PASSWORD` | A password you make up, at least 8 characters. You'll use it to sign in. |
-| `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | Your [Claude plan token or API key](#choose-your-ai). Leave both empty to use a local AI. |
+| `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_API_KEY` | Your [Claude plan token or API key](#choose-your-ai). Leave both empty to use only a local AI, which is [experimental](#choose-your-ai). |
 
 **3. Start it**
 
@@ -92,11 +92,16 @@ The first start takes several minutes. Then open `http://<server address>:8080` 
 
 ## Choose your AI
 
+**Chat to Print is made to be used with Claude.** Local AI is an experimental extra.
+
 | | Best for | Cost | Set up |
 |---|---|---|---|
 | **Claude plan** | People who already have Pro, Max or higher | Counts toward your plan's limits | In `.env` |
 | **Claude API key** | Sharing the site with other people | Billed by use | In `.env` |
-| **Local AI** | Keeping everything on your network | Free, on your own hardware | On the page |
+| **Local AI** (experimental) | Trying a model on your own network | Free, on your own hardware | On the page |
+
+> [!WARNING]
+> Local AI hasn't been extensively tested, and there are no guarantees about how well or how fast it works. Results depend on the model and your hardware. Expect weaker designs than from Claude, and check every part before you print it.
 
 Switch at the top right of the page at any time. The switch applies to everyone using the site, from the next message on.
 
@@ -125,10 +130,10 @@ API use is billed separately from a Claude plan. If you fill in both, the plan i
 </details>
 
 <details>
-<summary><b>Set up a local AI</b> (LM Studio, Ollama, Unsloth and others)</summary>
+<summary><b>Set up a local AI (experimental)</b>: LM Studio, Ollama, Unsloth and others</summary>
 <br>
 
-This works with anything that offers the OpenAI chat API.
+This is meant to work with anything that offers the OpenAI chat API, but only a few models have been tried.
 
 1. On the computer with the model, start its server and let it accept connections from your network:
 
@@ -142,7 +147,7 @@ This works with anything that offers the OpenAI chat API.
 3. Load a model that supports **tool use**, with a context length of at least 16,000 tokens. 32,000 is better, and the usual default of 4,096 is too short. A model that also sees pictures can use your photos and check its own designs.
 4. On the page, choose *Local AI* at the top right, enter the address, such as `http://192.168.1.50:1234`, and the key if there is one, then pick the model.
 
-Expect weaker designs than from Claude, especially from small models. Check the measurements before you print.
+Small models struggle most. If a part doesn't come out right, switch to Claude.
 
 </details>
 
