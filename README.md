@@ -232,6 +232,14 @@ With a Claude plan, Claude Code runs in the `app` container without its own tool
 
 GitHub builds the containers on every push and tests them in a real browser. The tests need no API key. They don't cover the quality of real designs, or Bambu Studio opening the link.
 
+## License
+
+**Free for personal, noncommercial use. Commercial use is not allowed.**
+
+You can use, change and share it for noncommercial purposes under the [PolyForm Noncommercial License 1.0.0](LICENSE), as long as you pass on the license and its copyright notice. The license also counts use by charities, schools and government bodies as noncommercial.
+
+Bambu Studio and the other tools it downloads have their own licenses.
+
 ---
 
 <sub>An independent project, not affiliated with or endorsed by Bambu Lab or Anthropic. AI designs can be wrong: check them before you print, and don't rely on them where a failure could hurt someone.</sub>
