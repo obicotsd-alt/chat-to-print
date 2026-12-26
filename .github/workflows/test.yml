@@ -38,6 +38,8 @@ jobs:
           assert new["system"] == agent.SYSTEM and "edit_model" in [t["name"] for t in new["tools"]]
           print("older designs unchanged")
           PY
+      - name: The examples for local models build
+        run: docker compose --project-directory . exec -T app python - < tests/test_examples.py
       - name: Every model format opens, while the browser installs
         run: |
           docker compose --project-directory . exec -T worker python3 - < tests/test_models.py & models=$!

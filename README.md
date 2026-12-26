@@ -142,7 +142,7 @@ This works with anything that offers the OpenAI chat API.
 3. Load a model that supports **tool use**, with a context length of at least 16,000 tokens. 32,000 is better, and the usual default of 4,096 is too short. A model that also sees pictures can use your photos and check its own designs.
 4. On the page, choose *Local AI* at the top right, enter the address, such as `http://192.168.1.50:1234`, and the key if there is one, then pick the model.
 
-Expect weaker designs than from Claude, especially from small models. Check the measurements before you print.
+Expect weaker designs than from Claude. Models that fit a 12 GB graphics card suit simple parts such as boxes, plates and brackets; describe anything else in small steps. Check the measurements before you print.
 
 </details>
 

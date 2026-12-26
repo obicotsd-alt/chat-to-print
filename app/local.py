@@ -9,8 +9,60 @@ import agent
 import ai
 import store
 
-ROOM = 16000   # tokens a model should be able to hold: the instructions alone take about 3000
+MAX_STEPS = 12  # a small model that hasn't got there by then is going in circles
+ROOM = 16000   # tokens a model should be able to hold: the instructions alone take about 4000
 blind = set()  # models that turned out not to accept pictures
+
+# Small models know build123d poorly, so they also get examples to copy from. tests/test_examples.py builds every one.
+EXAMPLES = """
+
+# Examples that work
+Start from the closest example and change its sizes and shapes. Use only build123d calls you see here or are sure exist.
+- `a + b` joins, `a - b` cuts, `Pos(x, y, z) * shape` moves, `Rot(x, y, z) * shape` turns, in degrees.
+- Pieces become one part only if they overlap. Push each piece 1 mm or more into the one it joins; touching isn't enough.
+- Join all the outside shapes first. Cut the hollow and the holes last.
+- If a build reports more than 1 separate body, a piece is floating: move it so that it overlaps. If the same problem comes back twice, write a new, simpler script with build_model.
+
+A mug with a handle:
+```python
+from build123d import *
+
+HEIGHT, OUTER, WALL, FLOOR = 100, 80, 3, 4
+REACH, TALL, THICK, WIDE = 30, 70, 9, 14
+
+R = OUTER / 2
+UP = (Align.CENTER, Align.CENTER, Align.MIN)
+body = Cylinder(R, HEIGHT, align=UP)
+ring = Ellipse(REACH, TALL / 2) - Ellipse(REACH - THICK, TALL / 2 - THICK)
+handle = Pos(R, 0, HEIGHT / 2) * Rot(90, 0, 0) * extrude(ring, WIDE / 2, both=True)
+hollow = Pos(0, 0, FLOOR) * Cylinder(R - WALL, HEIGHT, align=UP)
+result = body + handle - hollow
+```
+
+An open box with rounded corners:
+```python
+from build123d import *
+
+L, W, H, WALL, CORNER = 80, 50, 30, 2, 5
+
+box = extrude(RectangleRounded(L, W, CORNER), H)
+hollow = Pos(0, 0, WALL) * extrude(RectangleRounded(L - 2 * WALL, W - 2 * WALL, CORNER - WALL), H)
+result = box - hollow
+```
+
+An L-shaped bracket with screw holes:
+```python
+from build123d import *
+
+L, W, H, T, HOLE = 40, 30, 40, 4, 4.5
+
+CORNER = (Align.MIN, Align.CENTER, Align.MIN)
+part = Box(L, W, T, align=CORNER) + Box(T, W, H, align=CORNER)
+for y in (-8, 8):
+    part -= Pos(L * 0.65, y, T / 2) * Cylinder(HOLE / 2, 3 * T)
+    part -= Pos(T / 2, y, H * 0.65) * Rot(0, 90, 0) * Cylinder(HOLE / 2, 3 * T)
+result = part
+```"""
 
 
 class LocalError(Exception):
@@ -92,7 +144,7 @@ def convert(blocks):
 def request(history, pictures):
     """The messages to send: only the last two with pictures keep them, and neighbours from the person are joined."""
     keep = [i for i, m in enumerate(history) if isinstance(m["content"], list) and any(b["type"] == "image_url" for b in m["content"])][-2:] if pictures else []
-    out = [{"role": "system", "content": agent.SYSTEM}]
+    out = [{"role": "system", "content": agent.SYSTEM + EXAMPLES}]
     for i, m in enumerate(history):
         if isinstance(m["content"], list):
             gone = "(an earlier picture)" if pictures else "(There was a picture here, but you can't see pictures. If you need something from it, ask.)"
@@ -164,7 +216,7 @@ async def talk(d, content):
     history.append({"role": "user", "asked": True, "content": convert(content)}); store.write(path, json.dumps(history)); kept = d.draft; built = False
     try:
         async with connect(to.get("key")) as http:
-            for _ in range(agent.MAX_STEPS):
+            for _ in range(MAX_STEPS):
                 d.status("Thinking")
                 while True:
                     try:
@@ -206,7 +258,7 @@ async def talk(d, content):
                 if pictures:   # this API has no pictures in tool results
                     step.append({"role": "user", "content": convert([agent.text("[Note from the app]\nThe picture that goes with that result:"), *pictures])})
                 history += step; kept = d.draft; store.write(path, json.dumps(history))
-        return "This took a lot of steps, so I paused. Say \"continue\" to go on."
+        return f"{to['model']} didn't finish this in {MAX_STEPS} steps, so I paused. Say \"continue\" to let it try more, describe the part in smaller steps, or switch to a stronger AI at the top right."
     except httpx.ConnectError:
         raise unreachable(to["url"])
     except httpx.TimeoutException:
