@@ -7,9 +7,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
+from starlette.background import BackgroundTask
 from pillow_heif import register_heif_opener
 
-import agent, ai, local, plan
+import agent, ai, cad, local, plan
 from store import Design, secret
 
 register_heif_opener()
@@ -163,6 +164,20 @@ def save_photo(d, data):
     name = f"{secrets.token_hex(6)}.jpg"; im.save(d.dir / "photos" / name, quality=88); return name
 
 
+async def read_upload(f):
+    data = await f.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f"{f.filename} is over 50 MB.")
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(f.filename or "file"))[-80:].lstrip("."), data
+
+
+def save_input(d, name, data):
+    stem, end = os.path.splitext(name); k = 2   # older versions still need a file with the same name
+    while (d.dir / "inputs" / name).exists():
+        name = f"{stem}-{k}{end}"; k += 1
+    (d.dir / "inputs" / name).write_bytes(data); return name
+
+
 @app.post("/api/designs/{id}/message")
 async def message(id: str, text: str = Form(""), context: str = Form("{}"), files: list[UploadFile] = File([])):
     d = Design.get(id); text = text.strip()[:20000]
@@ -172,15 +187,9 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
         raise HTTPException(400, "Write a message or attach a file.")
     content, photos, models, notes = [], [], [], []
     for f in files[:8]:
-        data = await f.read(MAX_UPLOAD + 1)
-        if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, f"{f.filename} is over 50 MB.")
-        name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(f.filename or "file"))[-80:].lstrip(".")
+        name, data = await read_upload(f)
         if name.lower().endswith(MODELS):
-            stem, end = os.path.splitext(name); k = 2   # older versions still need a file with the same name
-            while (d.dir / "inputs" / name).exists():
-                name = f"{stem}-{k}{end}"; k += 1
-            (d.dir / "inputs" / name).write_bytes(data); models.append(name)
+            models.append(save_input(d, name, data))
         else:
             try:
                 photos.append(await asyncio.to_thread(save_photo, d, data))
@@ -199,6 +208,18 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
     # Set before anything else can run, so two messages can't start together.
     d.task = asyncio.create_task(agent.turn(d, content, models))
     d.say({"role": "user", "text": text, "photos": photos, "models": models, "selection": picked})
+    return {"ok": True}
+
+
+@app.post("/api/designs/{id}/edited")
+async def edited(id: str, version: int = Form(), file: UploadFile = File()):
+    """Takes back a part that was changed in a CAD program."""
+    d = Design.get(id); d.version(version); name, data = await read_upload(file)
+    if not name.lower().endswith(MODELS):
+        raise HTTPException(415, f"Can't open {file.filename}. Export it from your CAD program as STEP, or as STL, 3MF or OBJ.")
+    if d.task:
+        raise HTTPException(409, "Still working on something. Try again when it's done.")
+    d.task = asyncio.create_task(agent.bring_back(d, save_input(d, name, data), version))
     return {"ok": True}
 
 
@@ -221,6 +242,13 @@ def version_file(id: str, n: int, name: str):
     # A download is named after the design, whose name can change, so the browser mustn't reuse an old one.
     kept = {"Cache-Control": "private, no-cache" if name.startswith("model") else "private, max-age=31536000, immutable"}
     return FileResponse(path, media_type=FILES[name], headers=kept, filename=f"{slug(d)}-v{n}{path.suffix}" if name.startswith("model") else None)
+
+
+@app.get("/api/designs/{id}/cad/{n}")
+def cad_files(id: str, n: int):
+    d = Design.get(id); f = cad.pack(d, n, slug(d))
+    return StreamingResponse(iter(lambda: f.read(1 << 20), b""), media_type="application/zip", background=BackgroundTask(f.close),
+                             headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{slug(d)}-v{n}-cad.zip"'})
 
 
 @app.get("/api/designs/{id}/photos/{name}")

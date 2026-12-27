@@ -40,7 +40,7 @@
         </div>
         <div id="readout" aria-live="polite"></div>
       </div>
-      <div id="info" hidden><span id="size"></span><span id="files"></span></div>
+      <div id="info" hidden><span id="size"></span><button id="download">Download &amp; edit</button></div>
       <nav id="versions" aria-label="Versions"></nav>
     </section>
     <section id="chat" aria-label="Chat">
@@ -90,6 +90,36 @@
     <button class="primary" id="go">Slice</button>
   </form>
   <div id="sliced" aria-live="polite"></div>
+  <p class="aside">Want to change it yourself first? <button type="button" id="edit-first">Edit it in a CAD program</button></p>
+</dialog>
+
+<dialog id="cad">
+  <div class="top"><h2 id="cad-title"></h2><button data-close>Close</button></div>
+  <section id="cad-step">
+    <h3>Fusion, FreeCAD, Onshape and similar</h3>
+    <p>A true solid with exact faces and holes, not a mesh. It has no sketches or timeline, so change it with direct tools, such as Press Pull in Fusion.</p>
+    <a class="button primary" id="get-step" download>Download STEP</a>
+  </section>
+  <section id="cad-mesh">
+    <h3>Fusion, FreeCAD, Onshape and similar</h3>
+    <p>This version is a mesh, because it started as one, so it has no exact solid. Ask in the chat: "Rebuild this as an exact solid". Then the next version can be downloaded as STEP.</p>
+  </section>
+  <section>
+    <h3>Tinkercad</h3>
+    <p>Press Import there and keep the size in millimeters. It arrives as one solid shape that you can cut, join and resize.</p>
+    <a class="button" id="get-stl" download>Download STL</a>
+  </section>
+  <section>
+    <h3>All versions</h3>
+    <p>Every version, the scripts with their sizes, and a list of what changed and when.</p>
+    <a class="button" id="get-all" download>Download everything (ZIP)</a>
+  </section>
+  <section>
+    <h3>Bring your changes back</h3>
+    <p>Your edited file becomes the next version. You can then slice it, go on in the chat, or go back. STEP is best, and STL, 3MF and OBJ work too.</p>
+    <label class="button"><span id="edited-label">Add your edited file</span><input class="sr" id="edited" type="file" accept=".step,.stp,.stl,.3mf,.obj,.ply,.off,.glb,model/*"></label>
+    <p id="edited-error" class="error" role="alert"></p>
+  </section>
 </dialog>
 </body>
 </html>

@@ -149,7 +149,7 @@ async def run_tool(d, name, args):
     if name == "build_model":
         d.draft = args["code"]; d.call_it(args.get("object"))   # even if the build fails: an edit may fix it
     d.status("Building the model" if name == "build_model" else "Checking measurements")
-    job = {"code": args["code"], "inputs": {n: b64(p) for n, p in d.input_files().items()}, "script_only": name == "run_script"}
+    job = {"code": args["code"], "name": part_name(d), "inputs": {n: b64(p) for n, p in d.input_files().items()}, "script_only": name == "run_script"}
     r = await worker("/build", job)
     if not r["ok"]:
         return r["log"], True
@@ -158,7 +158,10 @@ async def run_tool(d, name, args):
     return save_version(d, args["code"], args["summary"], r), False
 
 
-def save_version(d, code, summary, r):
+part_name = lambda d: f"{d.state['name']} v{len(d.state['versions']) + 1}"   # what a CAD program calls the part
+
+
+def save_version(d, code, summary, r, base=None):
     """Keeps a finished build as the next version and returns what Claude should see of it."""
     if "named" not in d.state:   # an older design's tools don't ask for the object's name
         d.call_it(summary)
@@ -167,17 +170,18 @@ def save_version(d, code, summary, r):
     for f, data in r["files"].items():
         (v / f).write_bytes(base64.b64decode(data))
     stats = json.loads((v / "view.json").read_text())["stats"]
-    info = {"n": n, "summary": summary[:60], "stats": stats, "step": (v / "model.step").exists(), "created": time.time()}
+    info = {"n": n, "summary": summary[:60], "stats": stats, "step": (v / "model.step").exists(), "created": time.time()} | ({"from": base} if base else {})
     d.state["versions"].append(info); d.send("version", version=info)
     d.say({"role": "build", "n": n, "text": info["summary"]})
     out = f"Saved as version {n}. {figures(stats)}" + (f"\nPrinted:\n{r['log']}" if r["log"] else "")
     return [text(out), image(v / "preview.png", "image/png")]
 
 
-async def open_model(d, name):
-    """Opens an attached model as a version, so the person sees it at once and Claude needn't spend a step on it."""
+async def open_model(d, name, base=None):
+    """Opens an attached model as a version, so the person sees it at once and Claude needn't spend a step on it.
+    base is the version they started from, if they changed it in a CAD program."""
     d.status("Opening your file"); code = f'from models import load\n\nresult = load("inputs/{name}")\n'
-    r = await worker("/build", {"code": code, "inputs": {name: b64(d.dir / "inputs" / name)}})
+    r = await worker("/build", {"code": code, "name": part_name(d), "inputs": {name: b64(d.dir / "inputs" / name)}})
     if not r["ok"]:
         (d.dir / "inputs" / name).unlink(missing_ok=True)
         why = [l for l in r["log"].splitlines() if l.strip()][-1:] or ["it couldn't be read."]
@@ -187,7 +191,25 @@ async def open_model(d, name):
         d.call_it(re.sub(r"[_\s]+", " ", os.path.splitext(name)[0]))
     note = (f"[Note from the app]\nAttached model file: inputs/{name}. It was opened with this script:\n{code}"
             "(`models` also has cut(mesh, *tools) and join(mesh, *others), which take meshes and build123d shapes and give a mesh, and to_mesh(shape).)")
-    return [text(note)] + save_version(d, code, f"Your file: {name}", r)
+    return [text(note)] + save_version(d, code, f"Edited by hand, from version {base}" if base else f"Your file: {name}", r, base)
+
+
+async def bring_back(d, name, base):
+    """Saves a part someone changed in a CAD program as the next version. No AI is asked: it hears about it with the next message."""
+    error = None
+    try:
+        await open_model(d, name, base)
+    except asyncio.CancelledError:
+        (d.dir / "inputs" / name).unlink(missing_ok=True); error = "Stopped."
+    except CantOpen as e:
+        error = str(e)
+    except Exception as e:
+        error = f"Something went wrong on the server: {type(e).__name__}: {e}"
+    finally:
+        d.task = None; d.live.update(status="", text="")
+        if error:
+            d.say({"role": "error", "text": error})
+        d.save(); d.keep_draft(); d.send("done")
 
 
 class CantOpen(Exception):

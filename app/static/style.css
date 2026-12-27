@@ -48,7 +48,8 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320p
 #readout p { color: var(--soft); font-size: 14px; margin-top: 6px; }
 .dimension { position: absolute; top: 0; left: 0; padding: 2px 8px; border-radius: 6px; background: #d6246e; color: #fff; font: 600 14px/1.4 system-ui, sans-serif; pointer-events: none; white-space: nowrap; }
 #info { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; padding: 6px 12px; font-size: 14px; color: var(--soft); border-top: 1px solid var(--line); background: var(--panel); }
-#files { display: flex; gap: 14px; }
+#info { align-items: center; }
+#download { min-height: 32px; padding: 0 12px; color: var(--ink); }
 #versions { display: flex; gap: 8px; padding: 8px 12px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel); }
 #versions:empty { display: none; }
 #versions button { flex: none; width: 168px; height: 60px; padding: 4px 8px 4px 4px; display: flex; gap: 8px; align-items: center; text-align: left; font-size: 13px; line-height: 1.25; }
@@ -99,7 +100,15 @@ dialog::backdrop { background: #0a0e1688; }
 #advice, #sliced small { color: var(--soft); font-size: 14px; }
 #sliced:not(:empty) { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
 #sliced strong { font-size: 20px; }
-#sliced a.button { display: grid; place-content: center; min-height: 46px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
+.aside { margin-top: 16px; font-size: 14px; color: var(--soft); }
+.aside button { min-height: 0; padding: 0; border: 0; background: none; color: var(--blue); text-decoration: underline; }
+#cad section { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+#cad h3 { margin: 0; font-size: 16px; }
+#cad p:not(.error) { color: var(--soft); font-size: 14px; }
+#cad p:empty { display: none; }
+#cad label { cursor: pointer; }
+#cad label:focus-within { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); }
+#sliced a.button, #cad .button { display: grid; place-content: center; min-height: 46px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
 
 @media (max-width: 800px) {
   main { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }

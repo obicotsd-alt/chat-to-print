@@ -48,7 +48,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 - **Start from a model.** Attach a 3MF, STL, STEP, OBJ, PLY, OFF or GLB file to change it, or to fit something to it.
 - **Measure anything.** Pick corners, edges, circles and faces to get lengths, diameters, areas, distances and angles.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
-- **Take the files with you.** Download any version as STL, and as STEP when it has exact geometry.
+- **Edit it yourself.** Take any version into Fusion, Tinkercad or another CAD program, and [bring it back](#editing-in-a-cad-program) as the next version.
 - **Pick your AI.** Chat to Print is built for Claude, through your plan or an API key. You can also try a model on your own network, which is experimental.
 
 ## Quick start
@@ -169,6 +169,21 @@ The defaults are for a **P1S with a 0.4 mm nozzle**. For another printer, see [S
     <img src="docs/images/phone-light.png" alt="The same design on a phone" width="280">
   </picture>
 </p>
+
+## Editing in a CAD program
+
+Press **Download & edit** under the model and pick the file for your program:
+
+| Program | File | What you get |
+|---|---|---|
+| Fusion, FreeCAD, Onshape and similar | STEP | A true solid with exact faces and holes |
+| Tinkercad | STL | One solid shape to cut, join and resize |
+| To keep, or to start from an older version | ZIP | Every version, its script with the main sizes, and a list of what changed |
+
+When you're done, export your part (STEP is best), press **Download & edit** again, and choose **Add your edited file**. It becomes the next version, so you can slice it, go on in the chat, or go back.
+
+> [!NOTE]
+> A STEP file holds the finished shape, not the steps that made it, so there are no sketches or timeline to edit. A version that started as a mesh, such as an STL, has no STEP file. Ask in the chat to rebuild it as an exact solid first.
 
 ## If something goes wrong
 

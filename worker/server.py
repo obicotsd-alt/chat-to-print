@@ -26,7 +26,7 @@ def build(job):
         open(f"{t}/model.py", "w").write(job["code"]); os.mkdir(f"{t}/inputs")
         for name, data in job.get("inputs", {}).items():
             open(f"{t}/inputs/{os.path.basename(name)}", "wb").write(base64.b64decode(data))
-        env = {"PATH": os.environ["PATH"], "HOME": t, "OPENBLAS_NUM_THREADS": "2", "OMP_NUM_THREADS": "2"}
+        env = {"PATH": os.environ["PATH"], "HOME": t, "OPENBLAS_NUM_THREADS": "2", "OMP_NUM_THREADS": "2", "PART_NAME": str(job.get("name") or "")[:80].replace("\0", "")}
         cmd = [sys.executable, f"{HERE}/build.py", t] + (["--script-only"] if job.get("script_only") else [])
         p = subprocess.Popen(cmd, env=env, cwd=t, preexec_fn=limits, start_new_session=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")

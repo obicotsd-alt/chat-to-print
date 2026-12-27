@@ -61,7 +61,21 @@ def run(browser):
     for want in ("filament_type = PLA", "printer_model = Bambu Lab P1S", "layer_height = 0.2", "curr_bed_type = Textured PEI Plate"):
         assert want in gcode, want
     assert status(re.sub(r"/[0-9a-f]{64}/", f"/{'0' * 64}/", file)) == 403
-    page.click("#slicer [data-close]")
+
+    # From there to a CAD program: a named solid, and a ZIP with every version and what changed.
+    page.click("#edit-first"); expect(page.locator("#slicer")).to_be_hidden(); expect(page.locator("#cad-title")).to_have_text("Download version 1"); expect(page.locator("#cad-mesh")).to_be_hidden(); page.screenshot(path=SHOTS / "cad.png")
+
+    def save(button):
+        with page.expect_download() as got:
+            page.click(button)
+        return got.value.suggested_filename, Path(got.value.path()).read_bytes()
+    name, step = save("#get-step"); assert name == "two-hole-plate-v1.step" and b"PRODUCT('Two-hole plate v1'" in step, name
+    assert save("#get-stl")[0] == "two-hole-plate-v1.stl"; name, pack = save("#get-all"); assert name == "two-hole-plate-v1-cad.zip", name
+    z = zipfile.ZipFile(io.BytesIO(pack)); top = "two-hole-plate-v1/"; assert not z.testzip()
+    assert {n.removeprefix(top) for n in z.namelist()} == {"START HERE.txt", "two-hole-plate-v1.step", "two-hole-plate-v1.stl", "history/two-hole-plate-v1.step", "history/two-hole-plate-v2.step",
+                                                           "scripts/two-hole-plate-v1.py", "scripts/two-hole-plate-v2.py"}, z.namelist()
+    guide = z.read(top + "START HERE.txt").decode("utf-8-sig"); assert "Asked for: Make it longer" in guide and "Size: 80.00 x 40.00 x 10.00 mm" in guide, guide
+    page.click("#cad [data-close]")
 
     # Stop a script that never ends, then carry on. A photo and an STL can be attached.
     page.fill("#text", "Do this slowly"); page.click("#send"); expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000)
@@ -110,6 +124,17 @@ def run(browser):
     page.set_input_files("#file", [{"name": "broken.3mf", "mimeType": "model/3mf", "buffer": b"junk"}]); page.fill("#text", "And this one"); page.click("#send")
     expect(page.locator("#log .error")).to_have_text("Couldn't open broken.3mf: This isn't a valid 3MF file.", timeout=20000); expect(page.locator("#status")).to_be_hidden()
     assert len(json.load(urllib.request.urlopen("http://localhost:7000"))) == asked, "a file that can't be opened still cost a request"
+
+    # A mesh has no STEP. A part changed in a CAD program comes back as an exact version without asking Claude, who hears of it with the next message.
+    page.click("#download"); expect(page.locator("#cad-mesh")).to_be_visible(); expect(page.locator("#cad-step")).to_be_hidden()
+    page.set_input_files("#edited", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"x"}); expect(page.locator("#edited-error")).to_contain_text("Can't open notes.txt")
+    page.set_input_files("#edited", {"name": "mine.step", "mimeType": "model/step", "buffer": step}); expect(page.locator("#cad")).to_be_hidden()
+    expect(page.locator("#versions button")).to_have_count(3, timeout=60000); expect(page.locator("#versions button >> nth=2")).to_contain_text("Edited by hand, from version 2"); expect(page.locator("#size")).to_have_text("60.0 × 40.0 × 10.0 mm")
+    expect(page.locator("#status")).to_be_hidden(); assert len(json.load(urllib.request.urlopen("http://localhost:7000"))) == asked, "bringing a part back cost a request"
+    page.click("#download"); expect(page.locator("#cad-step")).to_be_visible(); guide = zipfile.ZipFile(io.BytesIO(save("#get-all")[1])).read("bracket-v3/START HERE.txt").decode("utf-8-sig")
+    assert "Changed by hand, starting from version 2" in guide and guide.count("A mesh, so there is no STEP file") == 2, guide
+    page.click("#cad [data-close]"); page.fill("#text", "Do you remember this?"); page.click("#send"); expect(page.locator(".claude").last).to_contain_text("I ", timeout=20000); expect(page.locator("#status")).to_be_hidden()
+    assert "Version 3 was built: Edited by hand, from version 2" in json.dumps(json.load(urllib.request.urlopen("http://localhost:7000"))[-1]["messages"][-1]), "Claude doesn't know about the edit"
 
 
 with sync_playwright() as P:

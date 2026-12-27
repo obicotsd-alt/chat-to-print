@@ -189,8 +189,6 @@ async function show(n) {
   $("#empty").hidden = true; $("#info").hidden = false; $("#tools").hidden = !!viewer.flat; $("#panel").hidden = !viewer.measuring; picks = [];
   viewer.show(data, keep && !!viewer.solid, `/api/designs/${id}/v/${n}/preview.png`); drawPicks();
   const s = data.stats; $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${s.fits_bed ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;
-  const link = (name, label) => { const a = el("a", "", label); a.href = `/api/designs/${id}/v/${n}/${name}`; a.download = ""; return a; };
-  $("#files").replaceChildren(link("model.stl", "STL"), ...(design.versions.find(v => v.n === n)?.step ? [link("model.step", "STEP")] : []));
 }
 document.querySelectorAll("[data-view]").forEach(b => { b.onclick = () => viewer.fit(b.dataset.view.split(",").map(Number)); });
 
@@ -226,6 +224,22 @@ $("#open-designs").onclick = async () => {
 };
 $("#new").onclick = async () => { const d = await post("designs", {}); $("#designs").close(); open(d.id); $("#text").focus(); };
 document.querySelectorAll("[data-close]").forEach(b => { b.onclick = () => b.closest("dialog").close(); });
+
+// ---- Take a version to a CAD program, and bring it back
+let editing = null;
+function openCad() {
+  const v = design.versions.find(v => v.n === shown), at = `/api/designs/${design.id}`; if (!v) return; editing = { id: design.id, n: v.n };
+  $("#cad-title").textContent = `Download version ${v.n}`; $("#cad-step").hidden = !v.step; $("#cad-mesh").hidden = v.step; $("#edited-error").textContent = "";
+  $("#get-step").href = `${at}/v/${v.n}/model.step`; $("#get-stl").href = `${at}/v/${v.n}/model.stl`; $("#get-all").href = `${at}/cad/${v.n}`; $("#cad").showModal();
+}
+$("#download").onclick = openCad;
+$("#edit-first").onclick = () => { $("#slicer").close(); openCad(); };
+$("#edited").onchange = async e => {
+  const file = e.target.files[0], f = new FormData(); if (!file) return; f.append("version", editing.n); f.append("file", file); e.target.value = "";
+  e.target.disabled = true; $("#edited-label").textContent = "Sending…"; $("#edited-error").textContent = "";
+  try { await api(`designs/${editing.id}/edited`, { method: "POST", body: f }); $("#cad").close(); } catch (err) { $("#edited-error").textContent = err.message; }
+  e.target.disabled = false; $("#edited-label").textContent = "Add your edited file";
+};
 
 // ---- Slice and print
 let options = null, slicing = null;

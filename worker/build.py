@@ -3,7 +3,7 @@
 build.py WORKDIR [--script-only]   WORKDIR holds model.py and inputs/; results are written beside them.
 The script must leave its part in `result`: a build123d shape or builder, or a trimesh mesh.
 """
-import json, os, sys, traceback
+import json, os, sys, traceback, unicodedata
 
 import numpy as np
 
@@ -171,6 +171,8 @@ def main(work, script_only):
         if not part or not part.solids():
             sys.exit("`result` holds no solid.")
         part = Pos(0, 0, -part.bounding_box().min.Z) * part
+        # The name a CAD program shows. STEP files are only sure to keep plain letters.
+        part.label = unicodedata.normalize("NFKD", os.environ.get("PART_NAME", "")).encode("ascii", "ignore").decode().strip() or "Part"
         export_stl(part, "model.stl", tolerance=TOL, angular_tolerance=ANG); export_step(part, "model.step")
         pos, tri_face, faces, edges = from_brep(part)
         mesh = trimesh.load("model.stl", force="mesh"); kind = "solid"
