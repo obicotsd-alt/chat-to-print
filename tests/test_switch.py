@@ -37,7 +37,7 @@ def run(browser):
 
     # It builds. The block was drawn far from the middle, and still sits in the middle of the plate, where it can be measured.
     n = len(get()); page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible(); say("A small block")
-    expect(page.locator("#versions button")).to_have_count(1, timeout=60000); said("Your block is ready."); expect(page.locator("#size")).to_have_text("30.0 × 20.0 × 10.0 mm")
+    expect(page.locator("#versions button")).to_have_count(1, timeout=60000); said("Your block is ready."); expect(page.locator("#name")).to_have_text("Block"); expect(page.locator("#size")).to_have_text("30.0 × 20.0 × 10.0 mm")
     assert page.evaluate("() => viewer.placed([100, 50, 0]).toArray().every(v => Math.abs(v) < 1e-3)"), "the model isn't in the middle of the plate"
     page.click("#measure"); page.click("[data-filter=face]"); page.click("[data-view='0,-0.001,1']"); page.wait_for_timeout(400)
     x, y = page.evaluate("() => viewer.screen([100, 50, 10])"); b = page.locator("#stage").bounding_box(); assert abs(x - b["width"] / 2) < 3 and abs(y - b["height"] / 2) < 12, (x, y, b)

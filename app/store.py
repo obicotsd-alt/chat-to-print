@@ -46,6 +46,15 @@ class Design:
             out.append({k: s[k] for k in ("id", "name", "updated")} | {"versions": len(s["versions"])})
         return sorted(out, key=lambda s: -s["updated"])
 
+    @classmethod
+    def name_older(cls):
+        """Designs used to be called whatever the first message said. Calls those after what was first built instead."""
+        for p in (ROOT / "designs").glob("*/state.json"):
+            s = json.loads(p.read_text()); asked = next((i["text"] for i in s["chat"] if i["role"] == "user"), "")
+            if "named" not in s and s["versions"] and s["name"] in ("New design", (asked.splitlines() or [""])[0][:60]):
+                first = re.sub(r"^Your file: (.*)\.\w+$", r"\1", s["versions"][0]["summary"]).replace("_", " ").strip()
+                write(p, json.dumps(s | {"name": first or s["name"], "named": "object"}))
+
     def __init__(self, id):
         self.dir = ROOT / "designs" / id
         self.state = json.loads((self.dir / "state.json").read_text())
@@ -72,6 +81,12 @@ class Design:
 
     def say(self, item):
         self.state["chat"].append(item); self.save(); self.send("item", item=item)
+
+    def call_it(self, name):
+        """Names the design, and so its files, after the object. A name the person chose stays."""
+        name = " ".join(name.split())[:60] if isinstance(name, str) else ""
+        if name and self.state.get("named") != "person":
+            self.state.update(name=name, named="object"); self.save(); self.send("name", name=name)
 
     def status(self, text):
         self.live["status"] = text; self.send("status", text=text)

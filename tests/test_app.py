@@ -32,7 +32,7 @@ def run(browser):
     expect(page.locator("#versions button")).to_have_count(1, timeout=60000)
     expect(page.locator(".claude strong")).to_have_text("60 mm plate", timeout=30000)
     expect(page.locator("#size")).to_have_text("60.0 × 40.0 × 10.0 mm"); expect(page.locator("#status")).to_be_hidden()
-    expect(page.locator("#name")).to_have_text("A plate with two holes, 30 mm apart"); expect(page.locator("#cost")).to_contain_text("$0.0")
+    expect(page.locator("#name")).to_have_text("Two-hole plate"); expect(page.locator("#cost")).to_contain_text("$0.0")
 
     # Measure: two holes, then opposite sides.
     page.click("#measure"); page.click("[data-view='0,-0.001,1']"); page.click("[data-filter=edge]"); page.wait_for_timeout(400)
@@ -56,7 +56,7 @@ def run(browser):
     page.click("#slice"); expect(page.locator("[name=filament]")).to_have_value("Generic PLA"); expect(page.locator("[name=process]")).to_have_value("0.20mm Standard @BBL X1C")
     page.click("#go"); link = page.locator("#sliced a.primary"); expect(link).to_have_text("Print: open in Bambu Studio", timeout=120000); page.screenshot(path=SHOTS / "slice.png")
     print("sliced:", page.locator("#sliced strong").inner_text()); href = link.get_attribute("href"); assert href.startswith("bambustudio://open?file=http%3A%2F%2F"), href
-    file = page.locator("#sliced a >> nth=1").get_attribute("href"); assert file.endswith(".gcode.3mf")
+    file = page.locator("#sliced a >> nth=1").get_attribute("href"); assert file.endswith("/two-hole-plate-v1.gcode.3mf"), file
     gcode = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(URL + file).read())).read("Metadata/plate_1.gcode").decode()
     for want in ("filament_type = PLA", "printer_model = Bambu Lab P1S", "layer_height = 0.2", "curr_bed_type = Textured PEI Plate"):
         assert want in gcode, want
@@ -103,7 +103,7 @@ def run(browser):
         z.writestr("3D/3dmodel.model", xml)
     page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible()
     page.set_input_files("#file", [{"name": "bracket.3mf", "mimeType": "model/3mf", "buffer": pack.getvalue()}]); page.fill("#text", "Cut a slot in the end of this"); page.click("#send")
-    expect(page.locator("#versions button")).to_have_count(2, timeout=60000); expect(page.locator("#versions button >> nth=0")).to_contain_text("Your file: bracket.3mf")
+    expect(page.locator("#versions button")).to_have_count(2, timeout=60000); expect(page.locator("#versions button >> nth=0")).to_contain_text("Your file: bracket.3mf"); expect(page.locator("#name")).to_have_text("bracket")
     expect(page.locator(".claude").last).to_have_text("The slot is in.", timeout=20000); expect(page.locator("#size")).to_have_text("40.0 × 20.0 × 10.0 mm")
     page.wait_for_timeout(500); page.screenshot(path=SHOTS / "uploaded.png")
     asked = len(json.load(urllib.request.urlopen("http://localhost:7000")))

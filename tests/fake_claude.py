@@ -39,7 +39,7 @@ def plan(messages):
     if "photo" in said:
         assert last[0]["type"] == "image", "the photo is missing"
         return [("text", "I can see the photo.")]
-    return [("tool", "build_model", {"summary": "Broken", "code": PLATE.format(L=60).replace("HOLE / 2", "HOLE / 0")})]
+    return [("tool", "build_model", {"object": "Two-hole plate", "summary": "Broken", "code": PLATE.format(L=60).replace("HOLE / 2", "HOLE / 0")})]
 
 
 # ---- The same address also plays LM Studio, with a small model that sees no pictures and has little room.

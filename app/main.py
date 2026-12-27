@@ -13,6 +13,7 @@ import agent, ai, local, plan
 from store import Design, secret
 
 register_heif_opener()
+Design.name_older()
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 if len(PASSWORD) < 8:
     raise SystemExit("Set APP_PASSWORD in .env to at least 8 characters.")
@@ -126,7 +127,7 @@ def new_design():
 
 @app.patch("/api/designs/{id}")
 async def rename(id: str, request: Request):
-    d = Design.get(id); d.state["name"] = str((await request.json())["name"]).strip()[:80] or d.state["name"]; d.save()
+    d = Design.get(id); d.state["name"] = str((await request.json())["name"]).strip()[:80] or d.state["name"]; d.state["named"] = "person"; d.save()
     d.send("name", name=d.state["name"]); return {"ok": True}
 
 
@@ -217,7 +218,8 @@ def version_file(id: str, n: int, name: str):
     d = Design.get(id); path = d.version(n) / name
     if name not in FILES or not path.exists():
         raise KeyError(name)
-    kept = {"Cache-Control": "private, max-age=31536000, immutable"}
+    # A download is named after the design, whose name can change, so the browser mustn't reuse an old one.
+    kept = {"Cache-Control": "private, no-cache" if name.startswith("model") else "private, max-age=31536000, immutable"}
     return FileResponse(path, media_type=FILES[name], headers=kept, filename=f"{slug(d)}-v{n}{path.suffix}" if name.startswith("model") else None)
 
 

@@ -55,8 +55,10 @@ Don't design weapons, weapon parts or accessories, or replicas of them. If a par
 CODE = {"type": "string", "description": "The complete script."}
 TOOLS = [
     {"name": "build_model", "description": "Run a complete script and save its `result` as the next version, which appears in the person's viewer at once. Returns measurements, print output and a picture from four sides, or the error.",
-     "input_schema": {"type": "object", "properties": {"summary": {"type": "string", "description": "What this version is or what changed, in at most six plain words. Shown on its button."}, "code": CODE},
-                      "required": ["summary", "code"], "additionalProperties": False}},
+     "input_schema": {"type": "object", "properties": {
+         "object": {"type": "string", "description": "What the object is, in two to four plain words, such as \"Coffee mug\" or \"AA battery holder\". It names the design and its files, so leave out sizes and changes, and keep it the same while it's the same object."},
+         "summary": {"type": "string", "description": "What this version is or what changed, in at most six plain words. Shown on its button."}, "code": CODE},
+                      "required": ["object", "summary", "code"], "additionalProperties": False}},
     {"name": "edit_model", "description": "Change a script by replacing pieces of it, then build and save it like build_model. Much quicker than sending the whole script again.",
      "input_schema": {"type": "object", "properties": {
          "summary": {"type": "string", "description": "What changed, in at most six plain words. Shown on its button."},
@@ -145,7 +147,7 @@ async def run_tool(d, name, args):
         stats = next(x["stats"] for x in d.state["versions"] if x["n"] == args["version"])
         return [text(f"{figures(stats)}\n\n{(v / 'model.py').read_text()}"), image(v / "preview.png", "image/png")], False
     if name == "build_model":
-        d.draft = args["code"]
+        d.draft = args["code"]; d.call_it(args.get("object"))   # even if the build fails: an edit may fix it
     d.status("Building the model" if name == "build_model" else "Checking measurements")
     job = {"code": args["code"], "inputs": {n: b64(p) for n, p in d.input_files().items()}, "script_only": name == "run_script"}
     r = await worker("/build", job)
@@ -158,6 +160,8 @@ async def run_tool(d, name, args):
 
 def save_version(d, code, summary, r):
     """Keeps a finished build as the next version and returns what Claude should see of it."""
+    if "named" not in d.state:   # an older design's tools don't ask for the object's name
+        d.call_it(summary)
     n = len(d.state["versions"]) + 1; v = d.dir / f"v{n}"; v.mkdir(exist_ok=True)
     (v / "model.py").write_text(code)
     for f, data in r["files"].items():
@@ -179,6 +183,8 @@ async def open_model(d, name):
         why = [l for l in r["log"].splitlines() if l.strip()][-1:] or ["it couldn't be read."]
         raise CantOpen(f"Couldn't open {name}: {re.sub(r'^[A-Za-z_.]*(Error|Exception): ', '', why[0])}")
     d.draft = code
+    if "named" not in d.state:
+        d.call_it(re.sub(r"[_\s]+", " ", os.path.splitext(name)[0]))
     note = (f"[Note from the app]\nAttached model file: inputs/{name}. It was opened with this script:\n{code}"
             "(`models` also has cut(mesh, *tools) and join(mesh, *others), which take meshes and build123d shapes and give a mesh, and to_mesh(shape).)")
     return [text(note)] + save_version(d, code, f"Your file: {name}", r)
