@@ -20,6 +20,9 @@
 
 Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Chat to Print runs in Docker on your own server, and you use it from a browser on any computer, tablet or phone on your network.
 
+> [!IMPORTANT]
+> **This project isn't finished and is still being tested.** Expect bugs and missing pieces, and features may change without notice. It comes with no guarantees, so check every part and its measurements before you print or rely on it.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
   <img src="docs/images/desktop-light.png" alt="The page: a chat on the left, and the battery holder it designed in 3D on the right, with two versions below" width="100%">
