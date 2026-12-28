@@ -15,6 +15,9 @@
   <a href="#security-and-privacy">Security</a>
 </p>
 
+> [!WARNING]
+> **This project isn't finished.** It's a work in progress, so expect bugs, missing features and changes that may break things. It comes as is, with no guarantees. Check every part before you print or rely on it, and keep copies of designs you care about.
+
 Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Chat to Print runs in Docker on your own server, and you use it from a browser on any computer, tablet or phone on your network.
 
 <picture>
