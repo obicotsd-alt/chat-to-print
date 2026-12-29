@@ -82,6 +82,7 @@ class Design:
         draft = self.dir / "draft.py"
         self.draft = draft.read_text() if draft.exists() else ""   # the last script Claude built or edited
         self.task, self.listeners, self.live = None, set(), {"status": "", "text": ""}
+        self.sculpting = True   # as the switch was when the message being answered was sent
         self.writing = None   # the start of a build_model call that is still arriving
 
     def save(self):
@@ -107,6 +108,13 @@ class Design:
         name = " ".join(name.split())[:60] if isinstance(name, str) else ""
         if name and self.state.get("named") != "person":
             self.state.update(name=name, named="object"); self.save(); self.send("name", name=name)
+
+    def sculpted(self):
+        """Whether the Sculpted switch is on. Designs from before there was one follow their latest version, so its detail isn't lost."""
+        if "sculpt" in self.state:
+            return self.state["sculpt"] is True
+        last = self.state["versions"][-1] if self.state["versions"] else None
+        return bool(last) and last["stats"].get("kind") == "mesh" and "load(" not in (self.dir / f"v{last['n']}" / "model.py").read_text()
 
     def call_starts(self, tool):
         self.writing = "" if tool.endswith("build_model") else None

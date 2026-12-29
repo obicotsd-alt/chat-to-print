@@ -51,6 +51,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 - **Start from a photo.** Include a ruler or a known measurement for scale.
 - **Start from a model.** Attach a 3MF, STL, STEP, OBJ, PLY, OFF or GLB file to change it, or to fit something to it.
 - **Measure anything.** Point at a corner, edge or face to light it up, then click to measure it.
+- **Sculpt fine detail.** Parts are exact shapes by default. Turn on **Sculpted** above the message box for ornament and texture. Sculpted models have no STEP file.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
 - **Catch problems early.** You're warned about parts that are too big, have gaps or float in mid-air.
 - **Edit it yourself.** Take any version into Fusion, Tinkercad or another CAD program, and [bring it back](#editing-in-a-cad-program) as the next version.

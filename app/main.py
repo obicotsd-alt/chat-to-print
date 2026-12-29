@@ -155,6 +155,12 @@ async def rename(id: str, request: Request):
     d.send("name", name=d.state["name"]); return {"ok": True}
 
 
+@app.post("/api/designs/{id}/sculpt")
+async def sculpt(id: str, request: Request):
+    """Counts from the next message on."""
+    d = Design.get(id); d.state["sculpt"] = (await request.json()).get("on") is True; d.save(); d.send("sculpt", on=d.state["sculpt"]); return {"ok": True}
+
+
 @app.delete("/api/designs/{id}")
 def delete(id: str):
     d = Design.get(id)
@@ -171,7 +177,7 @@ async def events(id: str, request: Request):
     async def feed():
         q = asyncio.Queue(); d.listeners.add(q)
         try:
-            yield f"data: {json.dumps({'type': 'state', **d.state, 'ai': ai.public(), 'printer': agent.printer, 'live': d.live, 'busy': bool(d.task)})}\n\n"
+            yield f"data: {json.dumps({'type': 'state', **d.state, 'sculpt': d.sculpted(), 'ai': ai.public(), 'printer': agent.printer, 'live': d.live, 'busy': bool(d.task)})}\n\n"
             while True:
                 try:
                     yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 20))}\n\n"
@@ -223,8 +229,8 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
     if isinstance(c.get("version"), int):
         notes.append(f"On their screen: version {c['version']} of {len(d.state['versions'])}.")
     notes += [f"Selected: {s}" for s in picked]
-    if notes:
-        content.append(agent.text("[Note from the app]\n" + "\n".join(notes)))
+    d.state["sculpt"] = d.sculpting = d.sculpted(); notes.append(agent.SCULPTED if d.sculpting else agent.EXACT)
+    content.append(agent.text("[Note from the app]\n" + "\n".join(notes)))
     content.append(agent.text(text or "See the attached file."))
     if not d.state["chat"] and "named" not in d.state and likely_name(text):
         d.state["name"] = likely_name(text); d.send("name", name=d.state["name"])

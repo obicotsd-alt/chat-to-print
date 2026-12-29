@@ -41,7 +41,7 @@ function open(id) {
 
 function handle(m) {
   if (m.type === "state") {
-    const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; cost(); drawAi(); drawVersions();
+    const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; $("#sculpt").checked = m.sculpt; cost(); drawAi(); drawVersions();
     $("#log").replaceChildren(); if (!m.chat.length) hello(); m.chat.forEach(add);
     busy(m.busy, m.live.status); if (m.live.text) stream(m.live.text);
     if (!m.versions.length) clearView(); else if (!same || !shown) show(m.versions.at(-1).n); else drawVersions();
@@ -56,6 +56,7 @@ function handle(m) {
   else if (m.type === "ai") { design.ai = m.ai; cost(); drawAi(); }
   else if (m.type === "printer") { design.printer = m.printer; drawSize(); }
   else if (m.type === "plan") { design.plan = m.plan; cost(); }
+  else if (m.type === "sculpt") { design.sculpt = m.on; $("#sculpt").checked = m.on; }
   else if (m.type === "name") { design.name = m.name; $("#name").textContent = m.name; }
   else if (m.type === "done") { live?.remove(); live = null; busy(false); }
 }
@@ -158,6 +159,17 @@ addEventListener("paste", e => { if (e.clipboardData.files.length) addFiles(e.cl
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); if (design) addFiles(e.dataTransfer.files); });
 
+// ---- The Sculpted switch. Its explanation opens on hover, and by a tap where there is no mouse.
+let switching = Promise.resolve();
+$("#sculpt").onchange = e => {
+  const on = e.target.checked, id = design.id;
+  switching = post(`designs/${id}/sculpt`, { on }).catch(err => { if (design?.id === id) { e.target.checked = !on; add({ role: "error", text: err.message }); bottom(true); } });
+};
+const why = $("#sculpt-help"), whyBox = $("#mode");
+why.addEventListener("beforetoggle", e => { if (e.newState === "open") { const r = whyBox.getBoundingClientRect(); why.style.left = `${r.left + 8}px`; why.style.bottom = `${innerHeight - r.top + 4}px`; why.style.maxWidth = `${Math.min(320, innerWidth - r.left - 16)}px`; } });
+whyBox.onpointerenter = e => { if (e.pointerType === "mouse" && !why.matches(":popover-open")) why.showPopover(); };
+whyBox.onpointerleave = e => { if (e.pointerType === "mouse" && why.matches(":popover-open")) why.hidePopover(); };
+
 const box = $("#text"), grow = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; };
 box.oninput = grow;
 box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); $("#composer").requestSubmit(); } };
@@ -165,7 +177,7 @@ $("#composer").onsubmit = async e => {
   e.preventDefault(); const text = box.value.trim(); if (!design || $("#send").disabled || (!text && !files.length)) return;
   const form = new FormData(); form.append("text", text); files.forEach(f => form.append("files", f));
   form.append("context", JSON.stringify({ version: shown || null, selection: picks.map(p => describe(p).text) }));
-  $("#send").disabled = true;
+  $("#send").disabled = true; await switching;
   try { await api(`designs/${design.id}/message`, { method: "POST", body: form }); box.value = ""; grow(); files = []; picks = []; drawPicks(); }
   catch (err) { busy(false); add({ role: "error", text: err.message }); bottom(true); }
 };

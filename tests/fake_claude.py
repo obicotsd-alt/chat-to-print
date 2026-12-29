@@ -11,6 +11,11 @@ with BuildPart() as p:
 result = p
 """
 LID = "from build123d import *\nresult = [Pos(0, 0, 15) * Box(40, 30, 30), Pos(0, 0, 41) * Box(40, 30, 2)]\n"
+DOME = """from build123d import Box, Pos
+from models import sculpt
+import numpy as np
+result = sculpt(Pos(0, 0, 2.5) * Box(30, 30, 5), lambda x, y, z: np.where(z > 4.9, 2 * np.clip(1 - (x**2 + y**2) / 64, 0, 1), 0))
+"""
 seen = []
 
 
@@ -19,6 +24,8 @@ def plan(messages):
     messages = [m for m in messages if m["role"] != "system"]   # Claude Code adds some of its own
     last = messages[-1]["content"]; last = [{"type": "text", "text": last}] if isinstance(last, str) else last
     if last[0]["type"] == "tool_result":
+        if "Sculpted is off" in str(last[0]["content"]):
+            return [("text", "Turn on Sculpted for that.")]
         if last[0].get("is_error"):
             return [("tool", "edit_model", {"summary": "Mounting plate", "edits": [{"old": "Hole(HOLE / 0)", "new": "Hole(HOLE / 2)"}]})]
         if "PROBLEM: 1 separate piece starts in mid-air, 40.0 mm above the bed" in str(last[0]["content"]):
@@ -35,6 +42,9 @@ def plan(messages):
         return [("text", "Making it longer."), ("tool", "edit_model", {"summary": "Longer, 80 mm", "version": 1, "edits": [{"old": "= 60,", "new": "= 80,"}]})]
     if "hovering" in said:
         return [("tool", "build_model", {"object": "Box with lid", "summary": "Box, lid above it", "code": LID})]
+    if "ornate" in said:
+        assert "Sculpted is o" in last[-2]["text"], "the switch wasn't mentioned"
+        return [("tool", "build_model", {"object": "Ornate tile", "summary": "Tile with a dome", "code": DOME})]
     if "slowly" in said:
         return [("tool", "build_model", {"summary": "Never ends", "code": "while True: pass"})]
     if "slot" in said:

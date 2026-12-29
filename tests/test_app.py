@@ -120,6 +120,15 @@ def run(browser):
     expect(page.locator("#floating")).to_contain_text("A piece floats in mid-air"); page.click("#slice"); expect(page.locator("#advice")).to_contain_text("A piece floats", timeout=20000); page.click("#slicer [data-close]")
     page.screenshot(path=SHOTS / "floating.png")
 
+    # Sculpting is off until it's switched on, which the design remembers. A sculpted version has no STEP file.
+    page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible()
+    switch = page.locator("#sculpt"); expect(switch).not_to_be_checked(); page.fill("#text", "An ornate tile"); page.click("#send")
+    expect(page.locator(".claude").last).to_have_text("Turn on Sculpted for that.", timeout=60000); expect(page.locator("#versions button")).to_have_count(0)
+    page.hover("#mode"); expect(page.locator("#sculpt-help")).to_be_visible(); expect(page.locator("#sculpt-help")).to_contain_text("doesn't have a STEP file")
+    switch.check(); page.screenshot(path=SHOTS / "sculpt.png"); page.fill("#text", "An ornate tile"); page.click("#send"); expect(page.locator("#versions button")).to_have_count(1, timeout=60000); expect(page.locator("#status")).to_be_hidden(timeout=60000)
+    page.hover("#name"); expect(page.locator("#sculpt-help")).to_be_hidden(); page.click("#download"); expect(page.locator("#get-stl")).to_be_visible(); expect(page.locator("#get-step")).to_be_hidden(); page.click("#cad [data-close]")
+    page.reload(); expect(switch).to_be_checked(timeout=20000); page.click("#open-designs"); page.once("dialog", lambda d: d.accept()); page.click("#design-list li:has-text('Ornate tile') button:has-text('Delete')"); expect(page.locator("#design-list li")).to_have_count(2); page.locator("#design-list li:has-text('Box with lid') .open").click(); expect(switch).not_to_be_checked()
+
     # Back up, delete a design, and restore it. The one that's still here isn't touched, and nothing secret is in the file.
     page.click("#open-designs"); name, pack = save("#backups a"); assert re.fullmatch(r"chat-to-print-backup-[\d-]+\.zip", name), name
     z = zipfile.ZipFile(io.BytesIO(pack)); assert not z.testzip() and all(n.startswith("designs/") for n in z.namelist()) and not [n for n in z.namelist() if "/slices/" in n], z.namelist()

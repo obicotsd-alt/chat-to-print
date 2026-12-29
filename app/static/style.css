@@ -91,6 +91,14 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320p
 #chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px; }
 #chips span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; max-width: 100%; }
 #chips button { min-height: 28px; padding: 0 8px; border: 0; background: none; }
+#mode { align-self: flex-start; display: flex; align-items: center; gap: 4px; padding: 8px 12px 0; font-size: 14px; }
+#mode label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+#sculpt { appearance: none; flex: none; width: 34px; height: 20px; margin: 0; padding: 0; border: 1px solid var(--soft); border-radius: 10px; background: var(--line); cursor: pointer; transition: background .15s; }
+#sculpt::before { content: ""; display: block; width: 14px; height: 14px; margin: 2px; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 1px var(--soft); transition: transform .15s; }
+#sculpt:checked { background: var(--blue); border-color: var(--blue); }
+#sculpt:checked::before { transform: translateX(14px); box-shadow: none; }
+#sculpt-why { min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: var(--soft); font-weight: 600; }
+#sculpt-help { position: fixed; inset: auto; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-size: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / .18); }
 #composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
 #text { resize: none; max-height: 140px; }
 .attach { flex: none; width: 40px; height: 40px; display: grid; place-content: center; border: 1px solid var(--line); border-radius: 8px; font-size: 24px; cursor: pointer; }

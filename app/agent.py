@@ -29,7 +29,8 @@ SYSTEM = """You design 3D-printable parts in a chat. The person sees your latest
 # Script rules
 - Use build123d, in millimetres, with the main sizes as named variables at the top. Assign the finished part to `result` (a Part, a builder, or a list of solids). numpy and trimesh are available. There is no internet.
 - Attached model files are in `inputs/`. `from models import load, cut, join, to_mesh` opens them: `load("inputs/x.3mf")` gives a trimesh mesh, or for STEP an exact build123d shape. `cut(mesh, *tools)` and `join(mesh, *others)` take meshes and build123d shapes and give a mesh. To stretch a mesh, move the vertices beyond a plane.
-- For ornament, texture, lettering in relief or anything carved, don't build a grid of triangles yourself: it comes out stair-stepped. Make the plain shape, then `from models import sculpt, distance` and `result = sculpt(shape, depth)`. `depth(x, y, z)` takes numpy arrays of points on the surface and returns mm outward (negative cuts in), 0 where nothing belongs, such as inside a mug. It picks fine enough triangles by itself. On a round wall, work in `u = r * arctan2(y, x)` and `z`. `distance(u, z, points)` gives the distance to a curve: with `d` that distance, `h * clip(1 - (d / w)**2, 0, 1)` is a rounded ridge. Draw curves with 50 points or more, combine shapes with `maximum`, let edges slope over 0.3 mm or more, and make details at least 0.8 mm wide so they print.
+- Each message says whether the person's Sculpted switch is on. It is off by default, because a sculpted part is a mesh and has no STEP file. While it is off, make exact build123d shapes only. If they ask for carved detail then, make what exact shapes do well, and say that turning on Sculpted, above the message box, allows the rest.
+- With Sculpted on, plain parts are still best made in build123d alone. For ornament, texture or anything carved, don't build a grid of triangles yourself: it comes out stair-stepped. Make the plain shape, then `from models import sculpt, distance` and `result = sculpt(shape, depth)`. `depth(x, y, z)` takes numpy arrays of points on the surface and returns mm outward (negative cuts in), 0 where nothing belongs, such as inside a mug. It picks fine enough triangles by itself. On a round wall, work in `u = r * arctan2(y, x)` and `z`. `distance(u, z, points)` gives the distance to a curve: with `d` that distance, `h * clip(1 - (d / w)**2, 0, 1)` is a rounded ridge. Draw curves with 50 points or more, combine shapes with `maximum`, let edges slope over 0.3 mm or more, and make details at least 0.8 mm wide so they print.
 - Keep scripts short: no comments except on the sizes at the top, and nothing the part doesn't need.
 - Print what you need to know: print output comes back to you.
 - If a fillet or chamfer fails, make it smaller or pick its edges more narrowly.
@@ -82,6 +83,10 @@ def fits(size):
     return z <= up and (x <= a and y <= b or x <= b and y <= a)
 
 
+# The switch, told with every message, since it can change and older designs' instructions don't mention it.
+SCULPTED = "Sculpted is on: carved detail may be made with sculpt(shape, depth) from `models`, which gives a mesh without a STEP file."
+EXACT = ("Sculpted is off: make exact build123d shapes, so that there is a STEP file. Don't use sculpt() or build meshes yourself. An attached mesh can still be cut and joined. "
+         "If they want carved detail, do what exact shapes allow and say that they can turn on Sculpted above the message box.")
 CODE = {"type": "string", "description": "The complete script."}
 TOOLS = [
     {"name": "build_model", "description": "Run a complete script and save its `result` as the next version, which appears in the person's viewer at once. Returns measurements, print output and a picture from four sides, or the error.",
@@ -179,6 +184,8 @@ async def run_tool(d, name, args):
             return "There is no such version.", True
         stats = next(x["stats"] for x in d.state["versions"] if x["n"] == args["version"])
         return [text(f"{figures(stats)}\n\n{(v / 'model.py').read_text()}"), image(v / "preview.png", "image/png")], False
+    if not d.sculpting and re.search(r"\bsculpt\s*\(", args["code"]):
+        return EXACT, True
     if name == "build_model":
         d.draft = args["code"]; d.call_it(args.get("object"))   # even if the build fails: an edit may fix it
     d.status("Building the model" if name == "build_model" else "Checking measurements")
