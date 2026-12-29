@@ -151,7 +151,9 @@ def hear(d, e):
         d.live["text"] = ""
     elif e["type"] == "content_block_start":
         kind = e["content_block"]["type"]
-        d.status({"thinking": "Thinking", "tool_use": "Drawing the model", "text": "Writing"}.get(kind, d.live["status"]))
+        d.status({"thinking": "Thinking", "tool_use": "Drawing the model", "text": "Writing"}.get(kind, d.live["status"])); d.call_starts(e["content_block"].get("name", ""))
+    elif e["type"] == "content_block_delta" and e["delta"]["type"] == "input_json_delta":
+        d.call_goes_on(e["delta"]["partial_json"])
     elif e["type"] == "content_block_delta" and e["delta"]["type"] == "text_delta":
         d.live["text"] += e["delta"]["text"]; d.send("text", text=e["delta"]["text"])
     elif e["type"] == "message_stop":

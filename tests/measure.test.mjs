@@ -25,3 +25,21 @@ test("a file with missing numbers still opens", () => {
   assert.equal(m.edges.length, 1); assert.equal(describe({ kind: "edge", e: m.edges[0] }).rows[0][1], "5.00 mm"); assert.equal(describe({ kind: "face", f: m.faces[0] }).title, "Curved face");
 });
 test("an empty file is an error", () => assert.throws(() => readModel("{}"), /empty/));
+
+// A mesh: triangles become the surfaces a person would see. The tube's wall has some level pairs of triangles, which must not leave holes in it.
+const mesh = tris => readModel(JSON.stringify({ stats: { kind: "mesh" }, positions: tris.flat(2), triFace: tris.map((_, i) => i), faces: [], edges: [] }));
+const quad = (a, b, c, d) => [[a, b, c], [a, c, d]];
+const drum = (n, rows) => {
+  const at = (i, z) => [20 * Math.cos(2 * Math.PI * (i % n) / n), 20 * Math.sin(2 * Math.PI * (i % n) / n), z], out = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < rows; j++) out.push(...quad(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)));
+    out.push([[0, 0, rows], at(i, rows), at(i + 1, rows)], [[0, 0, 0], at(i + 1, 0), at(i, 0)]);
+  }
+  return mesh(out);
+};
+for (const d of [drum(48, 1), drum(48, 9), drum(300, 40)]) {
+  assert.deepEqual(d.faces.map(f => f.type).sort(), ["MESH", "PLANE", "PLANE"]); assert.equal(new Set(d.triFace).size, 3);
+}
+const p = (x, y, z) => [x, y, z], wedge = mesh([...quad(p(0, 0, 0), p(0, 60, 0), p(50, 60, 0), p(50, 0, 0)), ...quad(p(0, 0, 10), p(50, 0, 10), p(50, 30, 15), p(0, 30, 15)), ...quad(p(0, 30, 15), p(50, 30, 15), p(50, 60, 10), p(0, 60, 10))]);
+assert.deepEqual(wedge.faces.map(f => f.type), ["PLANE", "PLANE", "PLANE"]);   // a low roof: two flat faces that meet gently
+console.log("mesh surfaces are right");

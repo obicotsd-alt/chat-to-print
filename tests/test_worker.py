@@ -22,6 +22,12 @@ for what, parts, want in [
         ("two in the air, touching each other", [B([9, 9, 9], 0, 0, 4.5), B([9, 9, 9], 0, 0, 24.5), B([9, 9, 9], 0, 0, 33.6)], [20, 29.1])]:
     got = build.floating(trimesh.util.concatenate(parts)); assert got == want, (what, got, want)
 
+import numpy as np
+rough = trimesh.creation.icosphere(subdivisions=6, radius=40); rough.vertices *= 1 + .02 * np.random.default_rng(1).random((len(rough.vertices), 1))
+edges = build.from_mesh(rough)[3]; left = sum(e["pts"][0][0] < 0 for e in edges); top = sum(e["pts"][0][2] > 0 for e in edges)
+assert len(edges) == 20000 and 8000 < left < 12000 and 8000 < top < 12000, ("the creases come from one side", len(edges), left, top)
+assert len(build.from_mesh(B([10, 10, 10], 0, 0, 5))[3]) == 12
+
 import slicer
 assert len(slicer.printers()) >= 16 and all(len(p["nozzles"]) == 4 for p in slicer.printers()), slicer.printers()
 for p in slicer.printers():

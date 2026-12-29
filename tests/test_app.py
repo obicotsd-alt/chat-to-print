@@ -41,10 +41,13 @@ def run(browser):
     page.reload(); expect(page.locator("#versions")).to_be_attached(); page.wait_for_timeout(1000); expect(page.locator("#printers")).to_be_hidden()
 
     # The first script fails, Claude sees the error and fixes it, and only the good one becomes a version.
-    page.fill("#text", "A plate with two holes, 30 mm apart"); page.keyboard.press("Enter")
-    expect(page.locator("#versions button")).to_have_count(1, timeout=60000)
+    page.fill("#text", "A plate with two holes, 30 mm apart"); mood = page.locator("#mood"); expect(mood).to_have_attribute("data-mood", "done")
+    page.evaluate("() => { window.went = []; const n = document.querySelector('#name'), m = document.querySelector('#mood'); new MutationObserver(() => { const s = `${m.dataset.mood}: ${n.textContent}, ${document.querySelectorAll('#versions button').length}`; if (went.at(-1) !== s) went.push(s); }).observe(document.querySelector('header'), { subtree: true, childList: true, attributes: true }); }")
+    page.keyboard.press("Enter"); expect(page.locator("#versions button")).to_have_count(1, timeout=60000)
     expect(page.locator(".claude strong")).to_have_text("60 mm plate", timeout=30000)
     expect(page.locator("#size")).to_have_text("60.0 × 40.0 × 10.0 mm"); expect(page.locator("#status")).to_be_hidden()
+    # The name follows from the message at once, then from Claude as soon as it starts drawing, before there is a model.
+    expect(mood).to_have_attribute("data-mood", "done"); went = page.evaluate("went"); assert "think: Plate, 0" in went and "draw: Two-hole plate, 0" in went and went[-1] == "done: Two-hole plate, 1", went
     expect(page.locator("#name")).to_have_text("Two-hole plate"); expect(page.locator("#cost")).to_contain_text("$0.0")
 
     # Measure: two holes, then opposite sides.
@@ -142,6 +145,7 @@ def run(browser):
     phone = browser.new_context(**P.devices["Pixel 7"], storage_state=ctx.storage_state()).new_page(); phone.on("pageerror", lambda e: errors.append(str(e)))
     phone.goto(page.url); expect(phone.locator("#size")).to_have_text("80.0 × 40.0 × 10.0 mm", timeout=20000); phone.wait_for_timeout(500); phone.screenshot(path=SHOTS / "phone.png")
     assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), "the page is wider than the phone"
+    assert phone.evaluate("() => { const n = document.querySelector('#name'); return n.scrollWidth <= n.clientWidth && n.clientWidth > 100; }"), "the name doesn't fit on the phone"
     phone.tap("#measure"); phone.tap("[data-filter=face]"); phone.wait_for_timeout(400); x, y = phone.evaluate("() => window.viewer.screen([0, 0, 10])"); b = phone.locator("#stage").bounding_box()
     phone.touchscreen.tap(b["x"] + x, b["y"] + y); expect(phone.locator("#readout")).to_contain_text("Flat face"); phone.screenshot(path=SHOTS / "phone-measure.png")
     x, y = phone.evaluate("() => window.viewer.screen([0, -20, 5])"); b = phone.locator("#stage").bounding_box(); phone.touchscreen.tap(b["x"] + x, b["y"] + y); expect(phone.locator("#readout")).to_contain_text("Angle90.0°"); phone.screenshot(path=SHOTS / "phone-two.png")
@@ -174,6 +178,7 @@ def run(browser):
     page.wait_for_timeout(500); page.screenshot(path=SHOTS / "uploaded.png")
     asked = len(json.load(urllib.request.urlopen("http://localhost:7000")))
     page.set_input_files("#file", [{"name": "broken.3mf", "mimeType": "model/3mf", "buffer": b"junk"}]); page.fill("#text", "And this one"); page.click("#send")
+    expect(page.locator("#mood")).to_have_attribute("data-mood", "problem", timeout=20000)
     expect(page.locator("#log .error")).to_have_text("Couldn't open broken.3mf: This isn't a valid 3MF file.", timeout=20000); expect(page.locator("#status")).to_be_hidden()
     assert len(json.load(urllib.request.urlopen("http://localhost:7000"))) == asked, "a file that can't be opened still cost a request"
 

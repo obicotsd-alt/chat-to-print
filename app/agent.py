@@ -270,7 +270,9 @@ async def ask_claude(d, s):
         async for e in stream:
             if e.type == "content_block_start":
                 kind = e.content_block.type
-                d.status({"thinking": "Thinking", "tool_use": "Drawing the model", "text": "Writing"}.get(kind, d.live["status"]))
+                d.status({"thinking": "Thinking", "tool_use": "Drawing the model", "text": "Writing"}.get(kind, d.live["status"])); d.call_starts(e.content_block.name if kind == "tool_use" else "")
+            elif e.type == "content_block_delta" and e.delta.type == "input_json_delta":
+                d.call_goes_on(e.delta.partial_json)
             elif e.type == "text":
                 d.live["text"] += e.text; d.send("text", text=e.text)
         return await stream.get_final_message()

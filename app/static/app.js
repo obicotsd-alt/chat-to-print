@@ -111,7 +111,13 @@ $("#use-local").onclick = async () => {
   try { design.ai = await post("ai/local", { url: f.url.value, key: f.key.value, model: f.model.value }); cost(); drawAi(); $("#local").close(); } catch (err) { $("#local-error").textContent = err.message; }
 };
 
-function busy(on, text) { $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
+/** The icon beside the name: blue while thinking, green while drawing, a check mark when there's nothing left to do. */
+function mood(on, text) {
+  const last = design?.chat.at(-1), failed = last?.role === "error" && last.text !== "Stopped.", m = $("#mood");
+  const [kind, label] = !on ? (failed ? ["problem", "Something went wrong"] : ["done", design?.versions.length ? "Done" : "Ready"]) : [/^(Draw|Build|Check|Open)/.test(text || "") ? "draw" : "think", text || "Thinking"];
+  m.dataset.mood = kind; m.title = label; m.setAttribute("aria-label", label);
+}
+function busy(on, text) { mood(on, text); $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
 
 // ---- Chat
 function hello() { $("#log").append(el("p", "hello", "Describe a part, with any sizes that matter. You can add a photo with a measurement in it, or a 3D model (3MF, STL, STEP and others) to change, copy or fit something to.")); }

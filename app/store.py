@@ -18,6 +18,25 @@ def secret():
     return p.read_text().encode()
 
 
+ASKING = re.compile(r"(?:(?:hi|hey|hello|ok|okay|so|please|claude)\b[\s,]*)*(?:(?:can|could|would) (?:you|we) |i(?:'d| would)? (?:need|want|like)(?: you)?(?: to)? |i'm looking for |let'?s |help me (?:to )?)?(?:please )?"
+                    r"(?:(?:make|design|create|build|model|draw|print|generate|give|get|have)\b\s*(?:(?:me|us)\b\s*)?)?", re.I)
+VAGUE = set("something anything thing things part object model way it this that these those what how why is are do does can use see add change fix cut".split())
+
+
+def likely_name(message):
+    """What someone seems to be asking for: "Make me a coffee mug, 80 mm wide" gives "Coffee mug". None if that isn't clear.
+    It only stands in until the AI has named the object."""
+    said = re.split(r"[.,;:!?\n(]", re.sub(ASKING, "", message.strip().replace("\u2019", "'"), count=1).strip())[0]
+    thing = re.sub(r"^(?:a|an|the|my|some|one|new)\b\s*", "", said, flags=re.I); clear = thing != said
+    thing = re.sub(r"^(?:[\d.]+\s*(?:x\s*[\d.]+\s*)*(?:mm|cm|inch|in|\")?\s+)+", "", thing)
+    words = re.split(r"\s+(?:with|that|which|to|so|where|about|around|using|from|based|and|like|of about|[\d.]+\s*\S*)\b", thing, flags=re.I)[0].split()
+    if "for" in words[2:]:   # "desk holder for batteries" is a desk holder, but "stand for my phone" needs the rest
+        words = words[:words.index("for", 2)]
+    if not words or words[0].lower() in VAGUE or len(words) > 5 or not (clear or len(words) <= 3):
+        return None
+    name = " ".join(words)[:60]; return name[0].upper() + name[1:]
+
+
 class Design:
     open_ones = {}
 
@@ -63,6 +82,7 @@ class Design:
         draft = self.dir / "draft.py"
         self.draft = draft.read_text() if draft.exists() else ""   # the last script Claude built or edited
         self.task, self.listeners, self.live = None, set(), {"status": "", "text": ""}
+        self.writing = None   # the start of a build_model call that is still arriving
 
     def save(self):
         self.state["updated"] = time.time()
@@ -87,6 +107,21 @@ class Design:
         name = " ".join(name.split())[:60] if isinstance(name, str) else ""
         if name and self.state.get("named") != "person":
             self.state.update(name=name, named="object"); self.save(); self.send("name", name=name)
+
+    def call_starts(self, tool):
+        self.writing = "" if tool.endswith("build_model") else None
+
+    def call_goes_on(self, piece):
+        """Reads the object's name off a script that is still being written, so it shows well before the model does."""
+        if self.writing is None:
+            return
+        self.writing += piece; m = re.search(r'(?<!\\)"object"\s*:\s*("(?:[^"\\]|\\.)+")', self.writing)
+        if m or len(self.writing) > 4000:
+            self.writing = None
+        try:
+            self.call_it(json.loads(m[1]) if m else None)
+        except ValueError:
+            pass
 
     def status(self, text):
         self.live["status"] = text; self.send("status", text=text)

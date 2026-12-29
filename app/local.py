@@ -129,6 +129,9 @@ async def answer(d, http, to, messages):
                 f = c.get("function") or {}; k = c.get("index", len(calls)); at = calls.setdefault(k, {"id": "", "name": "", "arguments": ""})
                 at["id"] = c.get("id") or at["id"]; at["name"] = f.get("name") or at["name"]; at["arguments"] += f.get("arguments") or ""
                 d.status("Drawing the model")
+                if f.get("name"):
+                    d.call_starts(f["name"])
+                d.call_goes_on(f.get("arguments") or "")
             if delta.get("content"):
                 said += delta["content"]; clean = spoken(said)
                 if len(clean) > shown:

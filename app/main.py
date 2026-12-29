@@ -11,7 +11,7 @@ from starlette.background import BackgroundTask
 from pillow_heif import register_heif_opener
 
 import agent, ai, backup, cad, local, plan, printers
-from store import ROOT, Design, secret
+from store import ROOT, Design, likely_name, secret
 
 register_heif_opener()
 Design.name_older()
@@ -226,8 +226,8 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
     if notes:
         content.append(agent.text("[Note from the app]\n" + "\n".join(notes)))
     content.append(agent.text(text or "See the attached file."))
-    if not d.state["chat"] and text:
-        d.state["name"] = text.splitlines()[0][:60]; d.send("name", name=d.state["name"])
+    if not d.state["chat"] and "named" not in d.state and likely_name(text):
+        d.state["name"] = likely_name(text); d.send("name", name=d.state["name"])
     # Set before anything else can run, so two messages can't start together.
     d.task = asyncio.create_task(agent.turn(d, content, models))
     d.say({"role": "user", "text": text, "photos": photos, "models": models, "selection": picked})

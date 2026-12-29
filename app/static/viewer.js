@@ -48,6 +48,8 @@ export class Viewer {
     const seg = []; for (const e of data.edges) for (let i = 1; i < e.pts.length; i++) seg.push(...e.pts[i - 1], ...e.pts[i]);
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(seg, 3));
     this.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1d2a40 }));
+    // On a finely sculpted mesh only some of the creases are listed. Lines on those alone look like dirt, so the shading does the work.
+    this.sculpted = data.stats?.kind === "mesh" && data.edges.length >= 20000; this.lines.visible = !this.sculpted;
     this.holder.add(this.solid, this.lines);
     // Corners to snap to: the ends of every edge, and the centers of circles.
     const seen = new Map(), put = (p, center) => seen.set(p.map(v => v.toFixed(3)).join(), { p, center });
@@ -63,13 +65,13 @@ export class Viewer {
 
   // Smooth shading inside each face, sharp between faces.
   normals(pos, data) {
-    const out = new Float32Array(pos.length), sums = new Map(), keys = new Array(pos.length / 3);
+    const group = data.shade || data.triFace, out = new Float32Array(pos.length), sums = new Map(), keys = new Array(pos.length / 3);
     for (let t = 0; t < data.triFace.length; t++) {
       const i = t * 9, a = pos.subarray(i, i + 3), b = pos.subarray(i + 3, i + 6), c = pos.subarray(i + 6, i + 9);
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       for (let k = 0; k < 3; k++) {
-        const j = i + k * 3, key = `${data.triFace[t]}|${pos[j]}|${pos[j + 1]}|${pos[j + 2]}`; keys[t * 3 + k] = key;
+        const j = i + k * 3, key = `${group[t]}|${pos[j]}|${pos[j + 1]}|${pos[j + 2]}`; keys[t * 3 + k] = key;
         const s = sums.get(key); if (s) { s[0] += n[0]; s[1] += n[1]; s[2] += n[2]; } else sums.set(key, [...n]);
       }
     }
@@ -125,14 +127,14 @@ export class Viewer {
   pick(clientX, clientY, touch) {
     if (!this.solid) return null;
     const r = this.box.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top, grow = touch ? 2 : 1, want = this.filter;
-    if (want === "all" || want === "point") {
+    if ((want === "all" && !this.sculpted) || want === "point") {   // nothing to snap to where the creases aren't shown
       const near = this.corners.map(c => ({ c, s: this.screen(c.p) })).filter(o => o.s).map(o => ({ ...o, d: Math.hypot(o.s[0] - x, o.s[1] - y) }))
         .filter(o => o.d < (want === "point" ? 24 : 9) * grow).sort((a, b) => a.d - b.d).slice(0, 12);
       // A circle's center floats in a hole, so nothing hides it; a corner has to be in view.
       for (const o of near) if (o.c.center ? want === "point" : this.visible(o.c.p)) return { kind: "point", p: o.c.p };
       if (want === "point") { const h = this.cast(x, y); return h ? { kind: "point", p: h.point.sub(this.holder.position).toArray() } : null; }
     }
-    if (want === "all" || want === "edge") {
+    if ((want === "all" && !this.sculpted) || want === "edge") {
       const near = [];
       this.model.edges.forEach((e, i) => {
         let best = 1e9, spot = null, last = this.screen(e.pts[0]);
@@ -169,8 +171,9 @@ export class Viewer {
   drawn(k, c, opacity) {
     if (k.kind === "point") return this.ball(k.p, c, this.size() * 2);
     if (k.kind === "edge") return this.tube(k.e.pts, c, this.size());
-    const src = this.model.positions, pts = []; this.model.triFace.forEach((f, t) => { if (f === k.i) for (let j = 0; j < 9; j++) pts.push(src[t * 9 + j]); });
-    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    const src = this.model.positions, of = this.model.triFace, pts = new Float32Array(of.reduce((s, f) => s + (f === k.i ? 9 : 0), 0)); let at = 0;
+    for (let t = 0; t < of.length; t++) if (of[t] === k.i) for (let j = 0; j < 9; j++) pts[at++] = src[t * 9 + j];
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pts, 3));
     return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   }
 

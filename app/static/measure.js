@@ -19,7 +19,73 @@ export function readModel(text) {
   for (const x of [...data.faces, ...data.edges]) if (Object.values(x).some(bad)) x.type = "OTHER";
   for (const f of data.faces) { f.area ??= 0; if (bad(f.center)) f.center = [0, 0, 0]; }
   for (const e of data.edges) e.length ??= e.pts.reduce((s, p, i) => s + (i ? dist(p, e.pts[i - 1]) : 0), 0);
+  if (data.stats?.kind === "mesh") surfaces(data);
   return data;
+}
+
+// A mesh is only triangles. This sorts them into the surfaces a person would see: flat areas, and curved walls in one piece.
+// It happens here and not in the worker, so that it also helps designs made earlier.
+export function surfaces(data) {
+  const pos = data.positions, n = data.triFace.length, corner = new Int32Array(n * 3), ids = new Map();
+  const normal = new Float64Array(n * 3), area = new Float64Array(n), sliver = new Uint8Array(n); let total = 0;
+  for (let i = 0; i < n * 3; i++) {
+    const k = `${pos[i * 3]},${pos[i * 3 + 1]},${pos[i * 3 + 2]}`; let id = ids.get(k);
+    if (id === undefined) ids.set(k, id = ids.size); corner[i] = id;
+  }
+  for (let t = 0; t < n; t++) {
+    const p = pos.slice(t * 9, t * 9 + 3), u = sub(pos.slice(t * 9 + 3, t * 9 + 6), p), v = sub(pos.slice(t * 9 + 6, t * 9 + 9), p), c = cross(u, v), l = len(c);
+    area[t] = l / 2; total += l / 2; for (let k = 0; k < 3; k++) normal[t * 3 + k] = c[k] / (l || 1);
+    sliver[t] = l < 0.005 * Math.max(len(u), len(v), dist(u, v)) ? 1 : 0;   // so thin that rounding decides where it faces
+  }
+  const facing = (a, b) => normal[a * 3] * normal[b * 3] + normal[a * 3 + 1] * normal[b * 3 + 1] + normal[a * 3 + 2] * normal[b * 3 + 2];
+  // Which triangles share a side, and how sharply they meet.
+  const open = new Map(), pairs = [], beside = new Int32Array(n * 3).fill(-1);
+  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
+    const a = corner[t * 3 + k], b = corner[t * 3 + (k + 1) % 3], key = Math.min(a, b) * ids.size + Math.max(a, b), o = open.get(key);
+    if (o === undefined) { open.set(key, t * 3 + k); continue; }
+    const s = Math.floor(o / 3); open.delete(key); beside[o] = t; beside[t * 3 + k] = s;
+    pairs.push([s, t, sliver[s] || sliver[t] ? 1 : facing(s, t)]);
+  }
+  // Level areas, each grown from its largest triangle.
+  const level = new Int32Array(n).fill(-1), flats = [], SAME = Math.cos(Math.PI / 180), SMOOTH = Math.cos(Math.PI / 9);
+  for (const seed of Array.from({ length: n }, (_, t) => t).sort((a, b) => area[b] - area[a])) {
+    if (level[seed] >= 0) continue;
+    const todo = [seed], g = { area: 0, near: new Set(), smooth: false }; level[seed] = flats.length;
+    while (todo.length) {
+      const t = todo.pop(); g.area += area[t];
+      for (let k = 0; k < 3; k++) { const o = beside[t * 3 + k]; if (o >= 0 && level[o] < 0 && (sliver[o] || facing(seed, o) > SAME)) { level[o] = flats.length; todo.push(o); } }
+    }
+    flats.push(g);
+  }
+  // One strip of a curved wall is level too, but it runs on smoothly into strips of its own size. A real flat face doesn't.
+  for (const [s, t, c] of pairs) {
+    const a = level[s], b = level[t]; if (a === b || c < SMOOTH) continue;
+    flats[a].smooth = flats[b].smooth = true;
+    if (flats[b].area > flats[a].area / 4) flats[a].near.add(b);
+    if (flats[a].area > flats[b].area / 4) flats[b].near.add(a);
+  }
+  const flat = flats.map(g => !g.smooth || (g.area > total / 1000 && (!g.near.size || (g.near.size === 1 && flats[[...g.near][0]].near.size <= 1))));
+  const size = Float64Array.from(flats, g => g.area), up = Int32Array.from(flats, (_, i) => i);
+  const find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const join = (a, b) => { up[b] = a; size[a] += size[b]; };
+  for (const [s, t, c] of pairs) { const a = find(level[s]), b = find(level[t]); if (a !== b && c >= SMOOTH && !flat[level[s]] && !flat[level[t]]) join(a, b); }
+  data.shade = Array.from(level, find);   // the shading keeps the creases that the next step ignores
+  // Fine sculpting is full of creases. Specks between them belong to the surface around them.
+  if (n > 20000) {
+    const speck = total / 5000, big = g => flat[g] && flats[g].area >= speck;
+    for (const [s, t] of pairs.sort((a, b) => b[2] - a[2])) {
+      const a = find(level[s]), b = find(level[t]);
+      if (a !== b && (size[a] < speck || size[b] < speck) && !big(level[s]) && !big(level[t])) join(a, b);
+    }
+  }
+  const number = new Map(), sums = [];
+  data.triFace = Array.from(level, (l, t) => {
+    const g = find(l); if (!number.has(g)) { number.set(g, sums.length); sums.push({ area: 0, c: [0, 0, 0], n: [0, 0, 0], levels: new Set() }); }
+    const s = sums[number.get(g)], w = area[t] || 1e-12; s.area += w; s.levels.add(l);
+    for (let k = 0; k < 3; k++) { s.c[k] += w * (pos[t * 9 + k] + pos[t * 9 + 3 + k] + pos[t * 9 + 6 + k]) / 3; s.n[k] += w * normal[t * 3 + k]; }
+    return number.get(g);
+  });
+  data.faces = sums.map(s => ({ type: s.levels.size === 1 ? "PLANE" : "MESH", area: s.area, center: s.c.map(v => v / s.area), ...(s.levels.size === 1 && { normal: unit(s.n) }) }));
 }
 
 // A pick is {kind: "point", p}, {kind: "edge", e} or {kind: "face", f}, with e and f from view.json.
