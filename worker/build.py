@@ -8,7 +8,6 @@ import json, os, sys, traceback, unicodedata
 import numpy as np
 
 TOL, ANG = 0.05, 0.2
-SPACE = [float(v) for v in (os.environ.get("PRINT_SPACE") or "256,256,256").split(",")]
 NEAR = .6   # mm: pieces this close count as touching, so that hinges and chains printed in place pass
 r = lambda v, n=4: round(float(v), n)
 xyz = lambda v: [r(v.X), r(v.Y), r(v.Z)]
@@ -103,11 +102,6 @@ def from_mesh(m):
     edges = [{"type": "LINE", "length": r(np.linalg.norm(m.vertices[a] - m.vertices[b])),
               "pts": [arr(m.vertices[a]), arr(m.vertices[b])]} for a, b in sharp]
     return m.triangles.reshape(-1, 3).round(4).tolist(), label.tolist(), faces, edges
-
-
-def fits(size):
-    x, y, z = size; a, b, up = SPACE
-    return bool(z <= up and (x <= a and y <= b or x <= b and y <= a))
 
 
 def floating(m):
@@ -211,7 +205,7 @@ def main(work, script_only):
     n = mesh.face_normals; z = mesh.triangles[:, :, 2].max(1)
     down = n[:, 2] < -np.cos(np.radians(45)) - 1e-3; base = down & (z < .05)
     stats = {"kind": kind, "size": arr(mesh.extents), "volume_cm3": r(mesh.volume / 1000, 2), "watertight": bool(mesh.is_watertight),
-             "bodies": int(mesh.body_count), "fits_bed": fits(mesh.extents), "floating": floating(mesh),
+             "bodies": int(mesh.body_count), "floating": floating(mesh),
              "bed_contact_mm2": r(mesh.area_faces[base].sum(), 1), "steep_overhang_mm2": r(mesh.area_faces[down & ~base].sum(), 1)}
     json.dump({"stats": stats, "positions": [c for p in pos for c in p], "triFace": tri_face, "faces": faces, "edges": edges},
               open("view.json", "w"), separators=(",", ":"), allow_nan=False)

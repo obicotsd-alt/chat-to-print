@@ -21,11 +21,24 @@ def click_at(page, p):
     page.mouse.click(b["x"] + x, b["y"] + y)
 
 
+def hover_at(page, p):
+    """Moves the mouse there without clicking, and says what lit up."""
+    x, y = page.evaluate("p => window.viewer.screen(p)", p); b = page.locator("#stage").bounding_box(); page.mouse.move(b["x"] + x - 3, b["y"] + y); page.mouse.move(b["x"] + x, b["y"] + y); page.wait_for_timeout(500)
+    return page.evaluate("() => window.viewer.hovered")
+
+
 def run(browser):
     assert status("/api/designs") == 401 and status("/api/login", data=b'{"password":"wrong"}', method="POST") == 403
     ctx = browser.new_context(viewport={"width": 1360, "height": 850}); page = ctx.new_page(); errors = []
     page.on("pageerror", lambda e: errors.append(str(e))); page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "401" not in m.text else None)
     page.goto(URL); page.fill("#password", PASSWORD); page.click("#login button"); expect(page.locator("#app")).to_be_visible()
+
+    # The first sign-in asks for the printers. The one in .env is ticked, and going without stock profiles says what is missing.
+    expect(page.locator("#printers")).to_be_visible(timeout=20000); row = lambda name: page.locator("#printer-list > li").filter(has=page.locator(f"label:text-is('{name}')"))
+    expect(page.locator("#printer-list > li")).to_have_count(16); expect(row("P1S").locator("input >> nth=0")).to_be_checked(); expect(page.locator("#printer-list > li > label > input:checked")).to_have_count(1); expect(page.locator("#use-row")).to_be_hidden()
+    row("A1 mini").locator("> label input").check(); row("A1 mini").get_by_label("Use Bambu's stock profiles").uncheck(); expect(row("A1 mini").locator(".error")).to_contain_text("there's no process or filament profile for this printer yet")
+    expect(page.locator("#use")).to_have_value("Bambu Lab P1S 0.4 nozzle"); page.screenshot(path=SHOTS / "printers.png"); page.click("#save-printers"); expect(page.locator("#printers")).to_be_hidden()
+    page.reload(); expect(page.locator("#versions")).to_be_attached(); page.wait_for_timeout(1000); expect(page.locator("#printers")).to_be_hidden()
 
     # The first script fails, Claude sees the error and fixes it, and only the good one becomes a version.
     page.fill("#text", "A plate with two holes, 30 mm apart"); page.keyboard.press("Enter")
@@ -36,6 +49,9 @@ def run(browser):
 
     # Measure: two holes, then opposite sides.
     page.click("#measure"); page.click("[data-view='0,-0.001,1']"); page.click("[data-filter=edge]"); page.wait_for_timeout(400)
+    assert hover_at(page, [20, 0, 10]).startswith("edge"); expect(page.locator("#readout")).not_to_contain_text("10.00 mm"); page.screenshot(path=SHOTS / "hover-edge.png")
+    page.click("[data-filter=face]"); assert page.evaluate("() => window.viewer.hovered") is None, "still lit after the mouse left"
+    assert hover_at(page, [0, 0, 10]).startswith("face"); page.screenshot(path=SHOTS / "hover-face.png"); page.click("[data-filter=point]"); assert "," in hover_at(page, [15, 0, 10]); page.click("[data-filter=edge]")
     click_at(page, [20, 0, 10]); expect(page.locator("#readout")).to_contain_text("10.00 mm")
     click_at(page, [-20, 0, 10]); expect(page.locator("#readout")).to_contain_text("Center to center30.00 mm"); expect(page.locator("#readout")).to_contain_text("Between the rims20.00 mm")
     expect(page.locator(".dimension")).to_have_text("30.00 mm"); page.screenshot(path=SHOTS / "measure-holes.png")
@@ -61,6 +77,24 @@ def run(browser):
     for want in ("filament_type = PLA", "printer_model = Bambu Lab P1S", "layer_height = 0.2", "curr_bed_type = Textured PEI Plate"):
         assert want in gcode, want
     assert status(re.sub(r"/[0-9a-f]{64}/", f"/{'0' * 64}/", file)) == 403
+
+    # The other printer has no profiles, so it can't slice until someone uploads theirs. Those come as Bambu Studio exports them: only what differs from a stock one.
+    page.select_option("#slice-printer", label="A1 mini 0.4 mm nozzle"); expect(page.locator("#advice")).to_contain_text("There's no process or filament profile for this printer yet"); expect(page.locator("#go")).to_be_disabled()
+    page.click("#edit-printers"); expect(page.locator("#slicer")).to_be_hidden(); expect(page.locator("#printers")).to_be_visible(); bundle = io.BytesIO()
+    with zipfile.ZipFile(bundle, "w") as z:
+        z.writestr("bundle_structure.json", "{}"); z.writestr("process/Strong.json", json.dumps({"from": "User", "inherits": "0.20mm Standard @BBL A1M", "name": "Strong", "print_settings_id": "Strong", "wall_loops": "5", "post_process": ["touch /tmp/ran"]}))
+        z.writestr("filament/Shop PLA.json", json.dumps({"from": "User", "inherits": "Generic PLA @BBL A1M", "name": "Shop PLA", "filament_settings_id": ["Shop PLA"], "nozzle_temperature": ["213"]})); z.writestr("process/Old.json", json.dumps({"inherits": "Long gone", "name": "Old", "print_settings_id": "Old"}))
+        z.writestr("printer/My mini.json", json.dumps({"from": "User", "inherits": "Bambu Lab A1 mini 0.4 nozzle", "name": "My mini", "printer_settings_id": "My mini"}))
+    page.set_input_files("#profiles", [{"name": "mine.bbscfg", "mimeType": "application/octet-stream", "buffer": bundle.getvalue()}, {"name": "notes.json", "mimeType": "application/json", "buffer": b"[]"}])
+    expect(page.locator("#profiles-note")).to_contain_text("Added 3 profiles.", timeout=20000); expect(page.locator("#profiles-note .error")).to_have_text(["Old can't be used: No process profile called 'Long gone'.", "notes.json isn't a Bambu Studio profile."])
+    expect(row("A1 mini").locator("p")).to_have_text("Only your own profiles will be used."); row("My mini (yours)").locator("> label input").check(); row("My mini (yours)").get_by_label("Use Bambu's stock profiles").uncheck()
+    page.select_option("#use", "My mini"); page.screenshot(path=SHOTS / "profiles.png"); page.click("#save-printers"); expect(page.locator("#printers")).to_be_hidden()
+    page.click("#slice"); expect(page.locator("#slice-printer")).to_have_value("My mini"); expect(page.locator("[name=process] option")).to_have_text(["Strong"]); expect(page.locator("[name=filament]")).to_have_value("Shop PLA"); page.screenshot(path=SHOTS / "own-profiles.png")
+    page.click("#go"); expect(link).to_have_text("Print: open in Bambu Studio", timeout=120000); file = page.locator("#sliced a >> nth=1").get_attribute("href")
+    gcode = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(URL + file).read())).read("Metadata/plate_1.gcode").decode()
+    for want in ("printer_model = Bambu Lab A1 mini", "wall_loops = 5", "nozzle_temperature = 213"):
+        assert want in gcode, want
+    page.select_option("#slice-printer", "Bambu Lab P1S 0.4 nozzle"); expect(page.locator("[name=process]")).to_have_value("0.20mm Standard @BBL X1C")
 
     # From there to a CAD program: a named solid, and a ZIP with every version and what changed.
     page.click("#edit-first"); expect(page.locator("#slicer")).to_be_hidden(); expect(page.locator("#cad-title")).to_have_text("Download version 1"); expect(page.locator("#cad-mesh")).to_be_hidden(); page.screenshot(path=SHOTS / "cad.png")

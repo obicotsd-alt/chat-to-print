@@ -57,7 +57,7 @@
   </main>
 </div>
 
-<dialog id="designs"><div class="top"><h2>Designs</h2><button data-close>Close</button></div><button id="new" class="primary">New design</button><ul id="design-list"></ul>
+<dialog id="designs"><div class="top"><h2>Designs</h2><button data-close>Close</button></div><div class="pair"><button id="new" class="primary">New design</button><button id="open-printers">Printers and profiles</button></div><ul id="design-list"></ul>
   <section id="backups">
     <h3>Backup</h3>
     <p>One file with every design, version, photo and chat. It holds no passwords or keys. Restoring adds designs that are missing and leaves the others alone.</p>
@@ -83,9 +83,27 @@
   </form>
 </dialog>
 
+<dialog id="printers">
+  <div class="top"><h2>Your printers</h2><button data-close id="later">Close</button></div>
+  <form id="printer-form">
+    <p>Tick the printers you have. Designs are then made to fit, and sliced with the right settings. Bambu's stock profiles are included, so there's nothing to download. To use your own, upload them at the bottom.</p>
+    <ul id="printer-list"></ul>
+    <label id="use-row">Design for<select id="use"></select></label>
+    <section>
+      <h3>Your own profiles</h3>
+      <p>In Bambu Studio, choose File, Export, Export Preset Bundle, and add the file here. Filament, process and printer profiles all work.</p>
+      <label class="button"><span id="profiles-label">Upload profiles</span><input class="sr" id="profiles" type="file" multiple accept=".bbscfg,.bbsflmt,.zip,.json"></label>
+      <div id="profiles-note" role="status"></div>
+      <ul id="profile-list"></ul>
+    </section>
+    <div id="printer-end"><p id="printer-error" class="error" role="alert"></p><button class="primary" id="save-printers">Save</button></div>
+  </form>
+</dialog>
+
 <dialog id="slicer">
   <div class="top"><h2 id="slice-title"></h2><button data-close>Close</button></div>
   <form id="slice-form">
+    <label>Printer<select id="slice-printer"></select></label>
     <label>Filament<select name="filament"></select></label>
     <label>Quality<select name="process"></select></label>
     <label>Plate<select name="plate"></select></label>
@@ -99,6 +117,7 @@
     <button class="primary" id="go">Slice</button>
   </form>
   <div id="sliced" aria-live="polite"></div>
+  <p class="aside"><button type="button" id="edit-printers">Printers and profiles</button></p>
   <p class="aside">Want to change it yourself first? <button type="button" id="edit-first">Edit it in a CAD program</button></p>
 </dialog>
 

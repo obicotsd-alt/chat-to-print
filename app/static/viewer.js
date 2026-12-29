@@ -2,7 +2,7 @@
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 
-const COLORS = [0xff7a1a, 0x12a594];
+const COLORS = [0xff7a1a, 0x12a594], HOVER = 0x9b30ff;
 const vec = p => new THREE.Vector3(...p);
 
 export class Viewer {
@@ -20,7 +20,7 @@ export class Viewer {
     const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const grid = new THREE.GridHelper(256, 16, dark ? 0x5a6478 : 0xaab2c0, dark ? 0x343b49 : 0xd9dee7); grid.rotation.x = Math.PI / 2; grid.position.z = -0.05; this.scene.add(grid);
     // Everything about the model sits in a holder that puts it in the middle of the plate. Its own coordinates stay as Claude knows them.
-    this.holder = new THREE.Group(); this.scene.add(this.holder); this.marksGroup = new THREE.Group(); this.holder.add(this.marksGroup);
+    this.holder = new THREE.Group(); this.scene.add(this.holder); this.marksGroup = new THREE.Group(); this.hoverGroup = new THREE.Group(); this.holder.add(this.marksGroup, this.hoverGroup);
     this.tag = document.createElement("div"); this.tag.className = "dimension"; this.tag.hidden = true; box.append(this.tag);
     this.watch = new ResizeObserver(() => this.resize()); this.watch.observe(box); this.resize(); this.listen();
     // The browser can take 3D graphics away, for example after a graphics driver crash. It often gives them back.
@@ -40,7 +40,7 @@ export class Viewer {
 
   show(data, keepCamera) {
     if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid.geometry.dispose(); this.lines.geometry.dispose(); }
-    this.model = data; this.clear();
+    this.model = data; this.clear(); this.hover(null);
     const pos = new Float32Array(data.positions), geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("normal", new THREE.BufferAttribute(this.normals(pos, data), 3));
@@ -58,7 +58,7 @@ export class Viewer {
     if (!keepCamera) this.fit(); this.draw();
   }
 
-  reset() { if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid = null; } this.clear(); }
+  reset() { if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid = null; } this.clear(); this.hover(null); }
   close() { this.watch.disconnect(); this.controls.dispose(); this.renderer.dispose(); this.renderer.domElement.remove(); this.tag.remove(); }
 
   // Smooth shading inside each face, sharp between faces.
@@ -88,7 +88,15 @@ export class Viewer {
 
   listen() {
     const el = this.renderer.domElement; let down = null;
-    el.addEventListener("pointerdown", e => { down = e.isPrimary ? [e.clientX, e.clientY] : null; });
+    el.addEventListener("pointerdown", e => { down = e.isPrimary ? [e.clientX, e.clientY] : null; at = null; this.hover(null); });
+    // Before a click, light up what it would pick. Fingers can't hover. On a big model a look takes longer, so wait longer between them.
+    let at = null, waiting = false, rest = 0;
+    const look = () => { waiting = false; if (!at) return; const t = performance.now(); this.hover(this.measuring ? this.pick(...at) : null); rest = Math.min(300, (performance.now() - t) * 2); };
+    el.addEventListener("pointermove", e => {
+      if (e.pointerType === "touch" || e.buttons || !this.measuring) { at = null; return; }
+      at = [e.clientX, e.clientY]; if (!waiting) { waiting = true; setTimeout(() => requestAnimationFrame(look), rest); }
+    });
+    el.addEventListener("pointerleave", () => { at = null; this.hover(null); });
     el.addEventListener("pointerup", e => {
       if (!down || !this.measuring || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
       down = null; const pick = this.pick(e.clientX, e.clientY, e.pointerType === "touch"); this.onPick(pick);
@@ -149,28 +157,35 @@ export class Viewer {
 
   clear() { this.marks = []; this.marksGroup.clear(); this.tag.hidden = true; this.draw(); }
 
+  size() { return this.camera.position.distanceTo(this.controls.target) * 0.0045; }
+  paint(c) { return new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true }); }
+  tube(pts, c, w) {
+    const path = new THREE.CurvePath(); for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(vec(pts[i - 1]), vec(pts[i])));
+    return new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(1, (pts.length - 1) * 2), w, 8), this.paint(c));
+  }
+  ball(p, c, w) { const b = new THREE.Mesh(new THREE.SphereGeometry(w, 16, 12), this.paint(c)); b.position.set(...p); return b; }
+
+  // A picked point, edge or face, drawn over the model.
+  drawn(k, c, opacity) {
+    if (k.kind === "point") return this.ball(k.p, c, this.size() * 2);
+    if (k.kind === "edge") return this.tube(k.e.pts, c, this.size());
+    const src = this.model.positions, pts = []; this.model.triFace.forEach((f, t) => { if (f === k.i) for (let j = 0; j < 9; j++) pts.push(src[t * 9 + j]); });
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  }
+
+  hover(pick) {
+    const key = pick && (pick.kind === "point" ? pick.p.join() : pick.kind + pick.i); if (key === (this.hovered ?? null)) return;
+    this.hovered = key; for (const m of this.hoverGroup.children) { m.geometry.dispose(); m.material.dispose(); }
+    this.hoverGroup.clear(); if (pick) this.hoverGroup.add(this.drawn(pick, HOVER, 0.45));
+    this.renderer.domElement.style.cursor = pick ? "pointer" : ""; this.draw();
+  }
+
   mark(picks, line, label) {
-    this.clear();
-    const size = this.camera.position.distanceTo(this.controls.target) * 0.0045;
-    const paint = c => new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true });
-    const tube = (pts, c, w) => {
-      const path = new THREE.CurvePath(); for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(vec(pts[i - 1]), vec(pts[i])));
-      return new THREE.Mesh(new THREE.TubeGeometry(path, Math.max(1, (pts.length - 1) * 2), w, 8), paint(c));
-    };
-    const ball = (p, c, w) => { const b = new THREE.Mesh(new THREE.SphereGeometry(w, 16, 12), paint(c)); b.position.set(...p); return b; };
-    picks.forEach((k, i) => {
-      const c = COLORS[i];
-      if (k.kind === "point") this.marksGroup.add(ball(k.p, c, size * 2));
-      else if (k.kind === "edge") this.marksGroup.add(tube(k.e.pts, c, size));
-      else {
-        const src = this.model.positions, pts = []; this.model.triFace.forEach((f, t) => { if (f === k.i) for (let j = 0; j < 9; j++) pts.push(src[t * 9 + j]); });
-        const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-        this.marksGroup.add(m);
-      }
-    });
+    this.clear(); const size = this.size();
+    picks.forEach((k, i) => this.marksGroup.add(this.drawn(k, COLORS[i], 0.6)));
     if (line && vec(line[0]).distanceTo(vec(line[1])) > 0.01) {
-      this.marksGroup.add(tube(line, 0xd6246e, size * 0.6), ball(line[0], 0xd6246e, size * 1.3), ball(line[1], 0xd6246e, size * 1.3));
+      this.marksGroup.add(this.tube(line, 0xd6246e, size * 0.6), this.ball(line[0], 0xd6246e, size * 1.3), this.ball(line[1], 0xd6246e, size * 1.3));
       this.tagAt = line[0].map((v, i) => (v + line[1][i]) / 2); this.tag.textContent = label; this.tag.hidden = false;
     }
     this.draw();

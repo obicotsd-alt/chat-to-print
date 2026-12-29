@@ -5,6 +5,7 @@ from pathlib import Path
 import anthropic
 
 import ai
+import printers
 
 MODEL = os.environ.get("CLAUDE_MODEL") or "claude-opus-5-6"
 EFFORT = os.environ.get("CLAUDE_EFFORT") or "medium"
@@ -59,14 +60,25 @@ assert P1S in SYSTEM and WALLS in SYSTEM
 RULES = SYSTEM
 
 
+printer = {"name": "Bambu Lab P1S", "space": [256, 256, 250], "nozzle": .4, "layer": .2, "material": "PLA"}   # until the worker has said
+
+
 async def learn_printer():
-    """Puts the printer from .env into the instructions. If the worker can't say, they stay as they were."""
-    global SYSTEM
-    p = (await worker("/printer")).get("printer")
+    """Puts the chosen printer into the instructions and the size check. If the worker can't say, they stay as they were."""
+    global SYSTEM, printer
+    p = (await worker("/options", printers.job())).get("facts")
     if p:
-        x, y, z = (f"{v:g}" for v in p["space"]); space = f"a {x} mm cube" if x == y == z else f"{x} x {y} x {z} mm"
-        line = f"The printer is a {p['name']} with a {p['nozzle']:g} mm nozzle and {space} of space, usually with {p['material']} at {p['layer']:g} mm layers."
+        printer = p; line = f"The printer is a {p['name']} with a {p['nozzle']:g} mm nozzle and {space()} of space, usually with {p['material']} at {p['layer']:g} mm layers."
         SYSTEM = RULES.replace(P1S, line).replace(WALLS, f"Walls at least {max(1.2, 3 * p['nozzle']):g} mm,")
+
+
+def space():
+    x, y, z = (f"{v:g}" for v in printer["space"]); return f"a {x} mm cube" if x == y == z else f"{x} x {y} x {z} mm"
+
+
+def fits(size):
+    (x, y, z), (a, b, up) = size, printer["space"]
+    return z <= up and (x <= a and y <= b or x <= b and y <= a)
 
 
 CODE = {"type": "string", "description": "The complete script."}
@@ -141,7 +153,7 @@ def figures(s):
     warning = (f" PROBLEM: {len(up)} separate piece{'s start' if len(up) > 1 else ' starts'} in mid-air, " + ", ".join(f"{z:.1f}" for z in up[:5]) +
                " mm above the bed, with nothing underneath. It can't print like this: move it onto the bed beside the rest, or join it.") if up else ""
     return (f"Size {s['size'][0]:.2f} x {s['size'][1]:.2f} x {s['size'][2]:.2f} mm, volume {s['volume_cm3']} cm3, separate bodies: {s['bodies']}, "
-            f"watertight: {s['watertight']}, fits the printer: {s['fits_bed']}, area touching the bed: {s['bed_contact_mm2']} mm2, "
+            f"watertight: {s['watertight']}, fits the printer ({printer['name']}, {space()}): {fits(s['size'])}, area touching the bed: {s['bed_contact_mm2']} mm2, "
             f"overhangs steeper than 45 degrees (bridges included): {s['steep_overhang_mm2']} mm2." + warning)
 
 

@@ -28,6 +28,7 @@ async function start() {
   startViewer();
   const id = location.hash.slice(1);
   open(list.some(d => d.id === id) ? id : list[0]?.id ?? (await post("designs", {})).id);
+  openPrinters(true);   // only if nobody has chosen any yet
 }
 
 // ---- A design and its live feed
@@ -53,6 +54,7 @@ function handle(m) {
   else if (m.type === "version") { design.versions.push(m.version); show(m.version.n); }
   else if (m.type === "cost") { design.cost = m.cost; cost(); }
   else if (m.type === "ai") { design.ai = m.ai; cost(); drawAi(); }
+  else if (m.type === "printer") { design.printer = m.printer; drawSize(); }
   else if (m.type === "plan") { design.plan = m.plan; cost(); }
   else if (m.type === "name") { design.name = m.name; $("#name").textContent = m.name; }
   else if (m.type === "done") { live?.remove(); live = null; busy(false); }
@@ -188,7 +190,12 @@ async function show(n) {
   if (viewer.flat) startViewer();   // 3D graphics may be back by now
   $("#empty").hidden = true; $("#info").hidden = false; $("#tools").hidden = !!viewer.flat; $("#panel").hidden = !viewer.measuring; picks = [];
   viewer.show(data, keep && !!viewer.solid, `/api/designs/${id}/v/${n}/preview.png`); drawPicks();
-  const s = data.stats; $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${s.fits_bed ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;
+  drawSize();
+}
+function fits([x, y, z]) { const [a, b, up] = design.printer.space; return z <= up && ((x <= a && y <= b) || (x <= b && y <= a)); }
+function drawSize() {
+  const s = design.versions.find(v => v.n === shown)?.stats; if (!s) return;
+  $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${fits(s.size) ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;
   const up = s.floating?.length || 0; $("#floating").hidden = !up; $("#floating").textContent = floats(up);
 }
 document.querySelectorAll("[data-view]").forEach(b => { b.onclick = () => viewer.fit(b.dataset.view.split(",").map(Number)); });
@@ -252,24 +259,87 @@ $("#edited").onchange = async e => {
   e.target.disabled = false; $("#edited-label").textContent = "Add your edited file";
 };
 
+// ---- Printers and profiles
+let setup = null, ticked = null;   // what the server knows, and what's ticked: profile name -> uses stock profiles
+const KIND = { machine: "Printer", process: "Process", filament: "Filament" }, tick = (text, on, change) => { const l = el("label"), i = el("input"); i.type = "checkbox"; i.checked = on; i.onchange = () => change(i.checked); l.append(i, text); return l; };
+const readable = name => name.replace(/^Bambu Lab /, "").replace(/ nozzle$/, " mm nozzle");
+async function openPrinters(first) {
+  try { setup = await api("printers"); } catch (err) { if (!first) alert(err.message); return; }
+  if (first && setup.chosen.length) return;
+  ticked = new Map(setup.chosen.map(c => [c.name, c.stock])); if (!ticked.size) ticked.set(setup.default, true);
+  const mine = p => p.nozzles.some(n => ticked.has(n.name)); setup.printers.sort((a, b) => mine(b) - mine(a));   // theirs on top
+  $("#later").textContent = first ? "Later" : "Close"; $("#printer-error").textContent = ""; $("#profiles-note").replaceChildren(); drawPrinters(); $("#use").value = setup.use ?? [...ticked.keys()][0]; $("#printers").showModal();
+}
+/** The kinds of profile someone still needs before they can slice for a printer without the stock ones. */
+function lacking(name) {
+  const base = setup.own.find(p => p.kind === "machine" && p.name === name)?.printers[0] ?? name;
+  return ["process", "filament"].filter(k => !setup.own.some(p => p.kind === k && (!p.printers.length || p.printers.includes(base) || p.printers.includes(name))));
+}
+function drawPrinters() {
+  const rows = [...setup.printers.map(p => ({ title: p.model.replace(/^Bambu Lab /, ""), nozzles: p.nozzles })), ...setup.own.filter(p => p.kind === "machine").map(p => ({ title: `${p.name} (yours)`, nozzles: [{ name: p.name }] }))];
+  const at = document.activeElement?.closest?.("#printer-list label")?.textContent, use = $("#use").value;
+  $("#printer-list").replaceChildren(...rows.map(({ title, nozzles }) => {
+    const li = el("li"), on = nozzles.filter(n => ticked.has(n.name)), usual = nozzles.find(n => n.nozzle === "0.4") ?? nozzles[0];
+    li.append(tick(title, on.length > 0, yes => { nozzles.forEach(n => ticked.delete(n.name)); if (yes) ticked.set(usual.name, true); drawPrinters(); }));
+    if (!on.length) return li;
+    const more = el("div", "more"), stock = ticked.get(on[0].name);
+    if (nozzles.length > 1) { const row = el("div", "nozzles"); row.append("Nozzle", ...nozzles.map(n => tick(`${n.nozzle} mm`, ticked.has(n.name), yes => { if (yes) ticked.set(n.name, stock); else ticked.delete(n.name); drawPrinters(); }))); more.append(row); }
+    more.append(tick("Use Bambu's stock profiles", stock, yes => { on.forEach(n => ticked.set(n.name, yes)); drawPrinters(); }));
+    const need = stock ? [] : [...new Set(on.flatMap(n => lacking(n.name)))];
+    if (!stock) more.append(el("p", need.length ? "error" : "", need.length ? `Only your own profiles will be used, and there's no ${need.join(" or ")} profile for this printer yet. Upload yours below or turn on the stock profiles, or you won't be able to slice.` : "Only your own profiles will be used."));
+    li.append(more); return li;
+  }));
+  if (at) [...document.querySelectorAll("#printer-list label")].find(l => l.textContent === at)?.firstChild.focus();
+  $("#use").replaceChildren(...[...ticked.keys()].map(n => new Option(readable(n), n))); if (ticked.has(use)) $("#use").value = use; $("#use-row").hidden = ticked.size < 2; $("#save-printers").disabled = !ticked.size;
+  $("#profile-list").replaceChildren(...setup.own.map(p => {
+    const li = el("li"), d = el("div", "", p.name), x = el("button", "", "Remove"); x.type = "button"; x.setAttribute("aria-label", `Remove ${p.name}`); d.append(el("small", "", KIND[p.kind]));
+    x.onclick = async () => { try { Object.assign(setup, { own: (await post("profiles/remove", { kind: p.kind, name: p.name })).own }); if (p.kind === "machine") ticked.delete(p.name); drawPrinters(); } catch (err) { $("#profiles-note").replaceChildren(el("p", "error", err.message)); } };
+    li.append(d, x); return li;
+  }));
+}
+$("#profiles").onchange = async e => {
+  const f = new FormData(), note = $("#profiles-note"); if (!e.target.files.length) return; for (const x of e.target.files) f.append("files", x); e.target.value = ""; e.target.disabled = true; $("#profiles-label").textContent = "Reading…"; note.replaceChildren();
+  try {
+    const r = await api("profiles", { method: "POST", body: f }); setup.own = r.own; drawPrinters();
+    note.replaceChildren(el("p", "", r.added ? `Added ${r.added} profile${r.added === 1 ? "" : "s"}.` : "Nothing was added."), ...r.refused.map(t => el("p", "error", t)));
+  } catch (err) { note.replaceChildren(el("p", "error", err.message)); }
+  e.target.disabled = false; $("#profiles-label").textContent = "Upload profiles";
+};
+$("#printer-form").onsubmit = async e => {
+  e.preventDefault(); $("#printer-error").textContent = "";
+  try { await post("printers", { chosen: [...ticked].map(([name, stock]) => ({ name, stock })), use: $("#use").value }); $("#printers").close(); } catch (err) { $("#printer-error").textContent = err.message; }
+};
+$("#open-printers").onclick = () => { $("#designs").close(); openPrinters(); };
+$("#edit-printers").onclick = () => { $("#slicer").close(); openPrinters(); };
+
 // ---- Slice and print
 let options = null, slicing = null;
-$("#slice").onclick = async () => {
-  slicing = { id: design.id, n: shown }; $("#slice-title").textContent = `Print version ${shown}`; $("#sliced").replaceChildren(); $("#advice").textContent = ""; $("#slicer").showModal();
-  const s = design.versions.find(v => v.n === shown).stats;
+async function loadOptions() {
+  const go = $("#go"), advice = $("#advice"); go.disabled = true; advice.textContent = ""; advice.className = "";
   try {
-    if (!options) {
-      options = await api("options");
-      for (const [k, list] of [["filament", options.filament], ["process", options.process], ["plate", options.plates]]) $(`#slice-form [name=${k}]`).replaceChildren(...list.map(n => { const o = new Option(n.replace(/ @.*/, ""), n); o.selected = n === options.default[k]; return o; }));
+    const p = await api("printers"); options = await api("options");
+    $("#slice-printer").replaceChildren(...(p.chosen.length ? p.chosen.map(c => c.name) : [options.printer]).map(n => new Option(readable(n), n))); $("#slice-printer").value = options.printer;
+    for (const [k, list] of [["filament", options.filament], ["process", options.process], ["plate", options.plates]]) {
+      const s = $(`#slice-form [name=${k}]`), was = s.value, own = options.mine[k] ?? [], item = n => new Option(own.includes(n) ? n : n.replace(/ @.*/, ""), n), group = (label, names) => { const g = el("optgroup"); g.label = label; g.append(...names.map(item)); return g; };
+      const yours = list.filter(n => own.includes(n)), stock = list.filter(n => !own.includes(n));
+      s.replaceChildren(...(yours.length && stock.length ? [group("Your profiles", yours), group("Bambu's stock profiles", stock)] : list.map(item))); s.value = list.includes(was) ? was : options.default[k] ?? "";
     }
-    $("#advice").textContent = s.floating?.length ? floats(s.floating.length) : s.steep_overhang_mm2 > 20 ? "This model has steep overhangs. Unless they are short bridges, add supports." : "";
-  } catch (err) { $("#advice").textContent = err.message; }
+    const need = ["process", "filament"].filter(k => !options[k].length);
+    if (need.length) { advice.className = "error"; advice.textContent = `There's no ${need.join(" or ")} profile for this printer yet. Open "Printers and profiles" below, then turn on Bambu's stock profiles or upload your own.`; return; }
+    const s = design.versions.find(v => v.n === slicing.n).stats;
+    advice.textContent = !fits(s.size) ? "This is too big for the printer." : s.floating?.length ? floats(s.floating.length) : s.steep_overhang_mm2 > 20 ? "This model has steep overhangs. Unless they are short bridges, add supports." : "";
+    go.disabled = false;
+  } catch (err) { advice.className = "error"; advice.textContent = err.message; }
+}
+$("#slice").onclick = () => {
+  slicing = { id: design.id, n: shown }; $("#slice-title").textContent = `Print version ${shown}`; $("#sliced").replaceChildren(); $("#slicer").showModal(); loadOptions();
 };
+$("#slice-printer").onchange = async e => { try { await post("printers/use", { name: e.target.value }); } catch (err) { $("#advice").textContent = err.message; return; } loadOptions(); };
 $("#slice-form").onchange = () => $("#sliced").replaceChildren();
 $("#slice-form").onsubmit = async e => {
   e.preventDefault(); const f = new FormData(e.target), o = Object.fromEntries(f), out = $("#sliced"), go = $("#go"); o.supports = f.has("supports"); go.disabled = true; go.textContent = "Slicing…"; out.replaceChildren();
   try {
-    const r = await post(`designs/${slicing.id}/slice`, { version: slicing.n, options: o }), url = location.origin + r.url, h = Math.floor(r.seconds / 3600), m = Math.round(r.seconds % 3600 / 60);
+    const r = await post(`designs/${slicing.id}/slice`, { version: slicing.n, options: o, printer: $("#slice-printer").value }), url = location.origin + r.url, h = Math.floor(r.seconds / 3600), m = Math.round(r.seconds % 3600 / 60);
     out.append(el("strong", "", `${h ? `${h} h ` : ""}${m} min, ${r.grams} g`)); if (r.plates > 1) out.append(el("p", "", `Needs ${r.plates} plates, printed one after another.`)); r.warnings.forEach(w => out.append(el("p", "error", w)));
     const link = (text, href, main) => { const a = el("a", main ? "button primary" : "button", text); a.href = href; return a; };
     const save = main => { const a = link("Download the sliced file", r.url, main); a.download = ""; return a; };

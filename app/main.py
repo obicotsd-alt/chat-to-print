@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 from starlette.background import BackgroundTask
 from pillow_heif import register_heif_opener
 
-import agent, ai, backup, cad, local, plan
+import agent, ai, backup, cad, local, plan, printers
 from store import ROOT, Design, secret
 
 register_heif_opener()
@@ -166,12 +166,12 @@ def delete(id: str):
 @app.get("/api/designs/{id}/events")
 async def events(id: str, request: Request):
     """The page's live feed: everything so far, then each change. It reconnects by itself, so a phone can sleep."""
-    d = Design.get(id)
+    d = Design.get(id); await agent.learn_printer()
 
     async def feed():
         q = asyncio.Queue(); d.listeners.add(q)
         try:
-            yield f"data: {json.dumps({'type': 'state', **d.state, 'ai': ai.public(), 'live': d.live, 'busy': bool(d.task)})}\n\n"
+            yield f"data: {json.dumps({'type': 'state', **d.state, 'ai': ai.public(), 'printer': agent.printer, 'live': d.live, 'busy': bool(d.task)})}\n\n"
             while True:
                 try:
                     yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 20))}\n\n"
@@ -285,18 +285,71 @@ def photo(id: str, name: str):
 slug = lambda d: re.sub(r"[^a-z0-9]+", "-", d.state["name"].lower()).strip("-")[:40].strip("-") or "model"
 
 
-@app.get("/api/options")
-async def options():
-    r = await agent.worker("/options")
-    if "printer" not in r:
-        raise HTTPException(503, r["log"])
+async def ask_worker(path, job=None):
+    r = await agent.worker(path, job)
+    if r.get("ok") is False:
+        raise HTTPException(422 if path == "/profiles" else 503, r["log"])
     return r
+
+
+async def printer_changed():
+    await agent.learn_printer()
+    for d in Design.open_ones.values():
+        d.send("printer", printer=agent.printer)
+    return printers.public()
+
+
+@app.exception_handler(printers.Refused)
+async def refused(request, e):
+    return JSONResponse({"detail": str(e)}, 422)
+
+
+@app.get("/api/options")
+async def options(printer: str | None = None):
+    return await ask_worker("/options", printers.job(printer))
+
+
+@app.get("/api/printers")
+async def all_printers():
+    return {**printers.public(), **await ask_worker("/printers")}
+
+
+@app.post("/api/printers")
+async def choose_printers(request: Request):
+    given = await request.json(); known = {n["name"] for p in (await ask_worker("/printers"))["printers"] for n in p["nozzles"]} | set(printers.mine()["machine"])
+    printers.choose(given.get("chosen"), given.get("use"), known); return await printer_changed()
+
+
+@app.post("/api/printers/use")
+async def use_printer(request: Request):
+    printers.use((await request.json()).get("name")); return await printer_changed()
+
+
+@app.post("/api/profiles")
+async def add_profiles(files: list[UploadFile] = File()):
+    added, refused, together = [], [], printers.mine()
+    for f in files[:20]:
+        data = await f.read((8 << 20) + 1)
+        if len(data) > 8 << 20:
+            raise HTTPException(413, f"{f.filename} is too big for a profile.")
+        r = await ask_worker("/profiles", {"name": f.filename or "file", "data": base64.b64encode(data).decode(), "mine": together})
+        added += r["profiles"]; refused += r["refused"]
+        for p in r["profiles"]:
+            together[p["kind"]][p["name"]] = p["profile"]
+    if added:
+        printers.add(added)
+    return {**await printer_changed(), "added": len({(p["kind"], p["name"]) for p in added}), "refused": refused[:10]}
+
+
+@app.post("/api/profiles/remove")
+async def remove_profile(request: Request):
+    given = await request.json(); printers.remove(given.get("kind"), given.get("name")); return await printer_changed()
 
 
 @app.post("/api/designs/{id}/slice")
 async def slice_version(id: str, request: Request):
     d = Design.get(id); job = await request.json(); n = int(job["version"]); stl = d.version(n) / "model.stl"
-    r = await agent.worker("/slice", {"stl": agent.b64(stl), "name": f"{slug(d)}-v{n}", "options": job.get("options", {})})
+    r = await agent.worker("/slice", {"stl": agent.b64(stl), "name": f"{slug(d)}-v{n}", "options": job.get("options", {}), **printers.job(job.get("printer"))})
     if not r["ok"]:
         raise HTTPException(422, r["log"])
     sid = secrets.token_hex(6); (d.dir / "slices" / f"{sid}.gcode.3mf").write_bytes(base64.b64decode(r["file"]))

@@ -9,6 +9,7 @@
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#choose-your-ai">Choose your AI</a> ·
+  <a href="#printers-and-profiles">Printers</a> ·
   <a href="#printing">Printing</a> ·
   <a href="#if-something-goes-wrong">Help</a> ·
   <a href="#settings">Settings</a> ·
@@ -62,7 +63,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 - A 64-bit Intel or AMD computer to act as the server, with about 8 GB of memory and 10 GB of free disk space. ARM machines such as a Raspberry Pi won't work, because Bambu Studio has no ARM version for Linux.
 - [Docker Engine with Compose](https://docs.docker.com/engine/install/).
 - [An AI to use](#choose-your-ai).
-- A Bambu Lab printer, and Bambu Studio on the computer you print from.
+- A Bambu Lab printer (A1, P1, P2, P3, X1, X2, H2 or H3 series), and Bambu Studio on the computer you print from.
 
 **1. Download it**
 
@@ -155,6 +156,17 @@ Small models struggle most. If a part doesn't come out right, switch to Claude.
 
 </details>
 
+## Printers and profiles
+
+The first time you sign in, tick the Bambu Lab printers you have and their nozzle sizes. For each one, choose:
+
+- **Bambu's stock profiles.** They're included, so there's nothing to download.
+- **Only your own profiles.** Upload at least one process and one filament profile for that printer, or you won't be able to slice.
+
+You can also use both together. To get your own profiles, choose **File > Export > Export Preset Bundle** in Bambu Studio, then **Upload profiles** on the page. It takes `.bbscfg`, `.bbsflmt`, `.zip` and `.json` files. Scripts that run after slicing are left out.
+
+If you have more than one printer, pick the one to design for there or in the **Slice & print** window. To change anything later, open **Designs > Printers and profiles**. These choices apply to everyone using the site.
+
 ## Printing
 
 1. Press **Slice & print**, choose the filament and quality, and press **Slice**.
@@ -165,7 +177,7 @@ Small models struggle most. If a part doesn't come out right, switch to Claude.
 > [!NOTE]
 > **On a phone or tablet** you can design, measure and slice, but the last step needs a computer with Bambu Studio. You can also download the sliced file and send it to that computer.
 
-The defaults are for a **P1S with a 0.4 mm nozzle**. For another Bambu Lab printer, see [Settings](#settings).
+Real prints have only been tried on a **P1S** so far. The other printers use Bambu's own profiles, but check the first few prints closely.
 
 <p align="center">
   <picture>
@@ -223,7 +235,7 @@ Everything is in `.env`. After a change, run `docker compose up -d`.
 
 Spell the last four exactly as Bambu Studio does.
 
-**For another Bambu Lab printer**, change `PRINTER_PROFILE`, and choose a `PROCESS_PROFILE` and `FILAMENT_PROFILE` made for it. The size check and what the AI knows about your printer follow from these. Designs you already started keep the printer they were started for. Only the P1S has been tried with real prints so far.
+The last four are only starting points. What you choose [on the page](#printers-and-profiles) comes first.
 
 > [!WARNING]
 > Your designs live in the `chat-to-print_designs` Docker volume. `docker compose down -v` deletes them for good, so [back up](#backing-up) first.

@@ -1,5 +1,5 @@
 """Runs in the worker: which pieces count as floating, and what each printer's profile says."""
-import os, subprocess, sys
+import sys
 
 sys.path.insert(0, "/srv"); sys.argv = ["build.py", "/tmp", "--script-only"]
 open("/tmp/model.py", "w").write("pass\n")
@@ -21,10 +21,18 @@ for what, parts, want in [
         ("a hollow inside", [hollow, inner], []),
         ("two in the air, touching each other", [B([9, 9, 9], 0, 0, 4.5), B([9, 9, 9], 0, 0, 24.5), B([9, 9, 9], 0, 0, 33.6)], [20, 29.1])]:
     got = build.floating(trimesh.util.concatenate(parts)); assert got == want, (what, got, want)
-assert build.fits([250, 200, 100]) and not build.fits([257, 10, 10])
-build.SPACE = [350, 320, 325]; assert build.fits([310, 340, 300]) and not build.fits([330, 340, 10])
 
-for name, want in {"Bambu Lab P1S 0.4 nozzle": ("Bambu Lab P1S", 256, .4), "Bambu Lab A1 mini 0.4 nozzle": ("Bambu Lab A1 mini", 180, .4), "Bambu Lab A1 0.6 nozzle": ("Bambu Lab A1", 256, .6), "No such printer": ("No such printer", 256, .4)}.items():
-    out = subprocess.run([sys.executable, "-c", "import slicer; p = slicer.printer(); print(repr(p))"], cwd="/srv", env=os.environ | {"PRINTER_PROFILE": name}, capture_output=True, text=True, check=True).stdout.splitlines()
-    p = eval(out[-1]); print(p); assert (p["name"], p["space"][0], p["nozzle"]) == want and p["layer"] == .2 and p["material"] == "PLA", (p, want)
+import slicer
+assert len(slicer.printers()) >= 16 and all(len(p["nozzles"]) == 4 for p in slicer.printers()), slicer.printers()
+for p in slicer.printers():
+    for n in p["nozzles"]:
+        o = slicer.options(n["name"]); assert o["default"]["process"] in o["process"] and o["default"]["filament"] in o["filament"] and o["default"]["plate"] in o["plates"] and o["facts"]["nozzle"] == float(n["nozzle"]), o["default"]
+loop = {"process": {"A": {"name": "A", "inherits": "B"}, "B": {"name": "B", "inherits": "A"}}}
+try:
+    slicer.load("process", "A", loop); raise SystemExit("a loop went unnoticed")
+except slicer.SliceError:
+    pass
+for name, want in {"Bambu Lab P1S 0.4 nozzle": ("Bambu Lab P1S", [256, 256, 250], .4, .2), "Bambu Lab A1 mini 0.4 nozzle": ("Bambu Lab A1 mini", [180, 180, 180], .4, .2),
+                   "Bambu Lab A1 0.6 nozzle": ("Bambu Lab A1", [256, 256, 256], .6, .3), "No such printer": ("No such printer", [256, 256, 256], .4, .2)}.items():
+    f = slicer.options(name)["facts"]; assert (f["name"], f["space"], f["nozzle"], f["layer"], f["material"]) == (*want, "PLA"), (f, want)
 print("floating pieces and printers are right")

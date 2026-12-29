@@ -59,11 +59,12 @@ jobs:
           docker compose --project-directory . exec -T -e DATA_DIR=/tmp/printer app python - <<'PY'
           import asyncio
           import agent
-          async def small(path):
-              return {"printer": {"name": "Bambu Lab A1 mini", "space": [180, 180, 180], "nozzle": .6, "layer": .3, "material": "PETG"}}
+          async def small(path, job):
+              return {"facts": {"name": "Bambu Lab A1 mini", "space": [180, 180, 180], "nozzle": .6, "layer": .3, "material": "PETG"}}
           asyncio.run(agent.learn_printer()); assert "Bambu Lab P1S with a 0.4 mm nozzle and" in agent.SYSTEM, agent.SYSTEM[3000:]
           agent.worker = small; asyncio.run(agent.learn_printer())
           assert "a Bambu Lab A1 mini with a 0.6 mm nozzle and a 180 mm cube of space, usually with PETG at 0.3 mm layers." in agent.SYSTEM and "Walls at least 1.8 mm," in agent.SYSTEM and "P1S" not in agent.SYSTEM
+          assert agent.fits([180, 100, 180]) and not agent.fits([181, 10, 10]); agent.printer = agent.printer | {"space": [350, 320, 325]}; assert agent.fits([310, 340, 300]) and not agent.fits([330, 340, 10])
           print("Claude knows the printer")
           PY
       - name: Every model format opens, while the browser installs
