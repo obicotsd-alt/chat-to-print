@@ -82,6 +82,7 @@ class Design:
         draft = self.dir / "draft.py"
         self.draft = draft.read_text() if draft.exists() else ""   # the last script Claude built or edited
         self.task, self.listeners, self.live = None, set(), {"status": "", "text": ""}
+        self.asking = None   # the id of the message being answered
         self.sculpting = True   # as the switch was when the message being answered was sent
         self.writing = None   # the start of a build_model call that is still arriving
 

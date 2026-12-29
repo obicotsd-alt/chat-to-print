@@ -1,11 +1,12 @@
 """The chat: sends the conversation to Claude and runs the tools it asks for."""
-import asyncio, base64, json, os, re, time, urllib.request
+import asyncio, base64, json, os, re, secrets, time, urllib.request
 from pathlib import Path
 
 import anthropic
 
 import ai
 import printers
+import store
 
 MODEL = os.environ.get("CLAUDE_MODEL") or "claude-opus-5-6"
 EFFORT = os.environ.get("CLAUDE_EFFORT") or "medium"
@@ -220,7 +221,13 @@ def save_version(d, code, summary, r, base=None):
 async def open_model(d, name, base=None):
     """Opens an attached model as a version, so the person sees it at once and Claude needn't spend a step on it.
     base is the version they started from, if they changed it in a CAD program."""
-    d.status("Opening your file"); code = f'from models import load\n\nresult = load("inputs/{name}")\n'
+    code = f'from models import load\n\nresult = load("inputs/{name}")\n'
+    note = (f"[Note from the app]\nAttached model file: inputs/{name}. It was opened with this script:\n{code}"
+            "(`models` also has cut(mesh, *tools) and join(mesh, *others), which take meshes and build123d shapes and give a mesh, and to_mesh(shape).)")
+    before = next((v for v in d.state["versions"] if v["summary"] == f"Your file: {name}"[:60]), None)
+    if before and not base:   # its message was edited, so it's a version already
+        d.draft = code; return [text(note), text(f"This is version {before['n']}. {figures(before['stats'])}"), image(d.version(before["n"]) / "preview.png", "image/png")]
+    d.status("Opening your file")
     r = await worker("/build", {"code": code, "name": part_name(d), "inputs": {name: b64(d.dir / "inputs" / name)}})
     if not r["ok"]:
         (d.dir / "inputs" / name).unlink(missing_ok=True)
@@ -229,8 +236,6 @@ async def open_model(d, name, base=None):
     d.draft = code
     if "named" not in d.state:
         d.call_it(re.sub(r"[_\s]+", " ", os.path.splitext(name)[0]))
-    note = (f"[Note from the app]\nAttached model file: inputs/{name}. It was opened with this script:\n{code}"
-            "(`models` also has cut(mesh, *tools) and join(mesh, *others), which take meshes and build123d shapes and give a mesh, and to_mesh(shape).)")
     return [text(note)] + save_version(d, code, f"Edited by hand, from version {base}" if base else f"Your file: {name}", r, base)
 
 
@@ -298,6 +303,35 @@ def missed(d, use):
     return [text("[Note from the app]\nEarlier messages in this design that you can't see in full. Use view_version to read a version's script.\n" + "\n".join(lines)[-12000:])]
 
 
+def marks(d):
+    p = d.dir / "marks.json"; return json.loads(p.read_text()) if p.exists() else {}
+
+
+def mark(d):
+    """Remembers where every AI's record of the chat is before the next message, in case that message is edited later. Returns its id."""
+    id = secrets.token_hex(6); at = {"api": len(d.api), "plan": plan.mark(d), "seen": dict(d.state.get("seen") or {})}
+    store.write(d.dir / "marks.json", json.dumps(marks(d) | {id: at})); return id
+
+
+def rewind(d, k):
+    """Takes the chat back to just before item k, a message from the person. Versions stay. Returns a note about those that were made since."""
+    gone, d.state["chat"] = d.state["chat"][k:], d.state["chat"][:k]; known = marks(d); at = known.get(gone[0].get("id")); ids = {i["id"] for i in gone if i.get("id")}
+    if at:
+        del d.api[at["api"]:]; plan.rewind(d, at["plan"]); local.rewind(d, ids); d.state["seen"] = at["seen"]
+    else:   # from before messages could be edited: every AI starts afresh, and is told what was said until then
+        d.api.clear(); plan.forget(d); local.history_file(d).unlink(missing_ok=True); d.state["seen"] = {}
+    store.write(d.dir / "marks.json", json.dumps({i: m for i, m in known.items() if i not in ids}))
+    built = {i["n"] for i in gone if i["role"] == "build"}; asked = ""
+    for i in gone:
+        if i["role"] == "user":
+            asked = i["text"]
+        elif i["role"] == "build":
+            next(v for v in d.state["versions"] if v["n"] == i["n"])["asked"] = " ".join(asked.split())[:300]
+    last = next((i["n"] for i in reversed(d.state["chat"]) if i["role"] == "build"), None)
+    d.draft = (d.version(last) / "model.py").read_text() if last else ""; d.keep_draft()
+    return [f"The person rewrote this message. Versions made for its earlier wording: {', '.join(map(str, sorted(built)))}. Don't build on them unless asked."] if built else []
+
+
 async def turn(d, content, models=()):
     """Handles one message from the person: opens attached models, then hands it to Claude."""
     error = resets = None; use = ai.use()   # a switch on the page during the work counts from the next message
@@ -327,7 +361,7 @@ async def turn(d, content, models=()):
     except Exception as e:
         error = f"Something went wrong on the server: {type(e).__name__}: {e}"
     finally:
-        d.task = None; d.live.update(status="", text="")
+        d.task = d.asking = None; d.live.update(status="", text="")
         if error:
             d.say({"role": "error", "text": error} | ({"resets": resets} if resets else {}))
         if use:

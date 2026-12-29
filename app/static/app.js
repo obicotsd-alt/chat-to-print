@@ -43,6 +43,7 @@ function handle(m) {
   if (m.type === "state") {
     const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; $("#sculpt").checked = m.sculpt; cost(); drawAi(); drawVersions();
     $("#log").replaceChildren(); if (!m.chat.length) hello(); m.chat.forEach(add);
+    if (rewriting) { const e = rewriting; if (same && m.chat[e.at]?.text === e.was) rewrite(e.at, $("#log").children[e.at]); else rewriting = null; }
     busy(m.busy, m.live.status); if (m.live.text) stream(m.live.text);
     if (!m.versions.length) clearView(); else if (!same || !shown) show(m.versions.at(-1).n); else drawVersions();
     bottom(true);
@@ -118,7 +119,7 @@ function mood(on, text) {
   const [kind, label] = !on ? (failed ? ["problem", "Something went wrong"] : ["done", design?.versions.length ? "Done" : "Ready"]) : [/^(Draw|Build|Check|Open)/.test(text || "") ? "draw" : "think", text || "Thinking"];
   m.dataset.mood = kind; m.title = label; m.setAttribute("aria-label", label);
 }
-function busy(on, text) { mood(on, text); $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = on; }
+function busy(on, text) { mood(on, text); $("#status").hidden = !on; $("#status-text").textContent = text || "Thinking"; $("#send").disabled = $("#send").hidden = on; $("#stop").hidden = !on; $("#stop").disabled = false; }
 
 // ---- Chat
 function hello() { $("#log").append(el("p", "hello", "Describe a part, with any sizes that matter. You can add a photo with a measurement in it, or a 3D model (3MF, STL, STEP and others) to change, copy or fit something to.")); }
@@ -140,10 +141,28 @@ function add(item) {
   if (item.role === "user") {
     e = el("div", "me"); for (const p of item.photos) { const i = el("img"); i.src = `/api/designs/${design.id}/photos/${p}`; i.alt = "Attached photo"; i.onload = () => bottom(); e.append(i); }
     for (const m of item.models) e.append(el("small", "", m)); if (item.selection.length) e.append(el("small", "", `With ${item.selection.length === 1 ? "1 selected spot" : "2 selected spots"}`)); e.append(item.text);
+    const at = design.chat.indexOf(item), wrap = el("div", "mine"), b = el("button", "edit", "Edit"); b.setAttribute("aria-label", `Edit your message: ${item.text.slice(0, 60)}`); b.onclick = () => rewrite(at, wrap); wrap.append(e, b); e = wrap;
   } else if (item.role === "build") { e = el("button", "build", `Version ${item.n}: ${item.text}`); e.onclick = () => show(item.n); }
   else if (item.role === "error") e = el("p", "error", item.text + (item.resets ? ` It resets ${clock(item.resets)}.` : ""));
   else { e = el("div", "claude"); format(e, item.text); }
   $("#log").append(e);
+}
+// Rewriting a message: what followed it in the chat goes and Claude answers again. Versions stay.
+let rewriting = null;   // {at, text}, so that a reconnect doesn't lose what was typed
+function rewrite(at, wrap) {
+  const item = design.chat[at], f = el("form", "rewrite"), t = el("textarea"), note = el("small"), row = el("div", "pair"), off = el("button", "", "Cancel"), ok = el("button", "primary", "Send");
+  $(".rewrite [type=button]")?.click(); rewriting = { at, was: item.text, text: rewriting?.text ?? item.text }; t.value = rewriting.text; t.setAttribute("aria-label", "Your message"); off.type = "button";
+  const size = () => { t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; }, later = design.chat.slice(at + 1);
+  note.textContent = later.some(i => i.role === "user") ? "The messages after this one will be removed. Your versions stay." : later.some(i => i.role === "build") ? "Claude will answer again. Your versions stay." : "";
+  t.oninput = () => { rewriting.text = t.value; size(); }; off.onclick = () => { rewriting = null; f.replaceWith(wrap); };
+  t.onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); off.click(); $("#log").contains(wrap) && wrap.querySelector(".edit").focus(); } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); f.requestSubmit(); } };
+  f.onsubmit = async e => {
+    e.preventDefault(); if (!t.value.trim() && !item.photos.length && !item.models.length) return;
+    const form = new FormData(), draft = rewriting; form.append("text", t.value.trim()); form.append("edit", at); ok.disabled = true; await switching; rewriting = null;
+    try { await api(`designs/${design.id}/message`, { method: "POST", body: form }); }
+    catch (err) { if (f.isConnected) rewriting = draft; ok.disabled = false; note.textContent = err.message; note.className = "error"; }
+  };
+  row.append(off, ok); f.append(t, note, row); wrap.replaceWith(f); size(); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
 }
 function stream(t) { if (!live) { live = el("div", "claude"); live.raw = ""; $("#log").append(live); } live.raw += t; format(live, live.raw); }
 
@@ -181,7 +200,7 @@ $("#composer").onsubmit = async e => {
   try { await api(`designs/${design.id}/message`, { method: "POST", body: form }); box.value = ""; grow(); files = []; picks = []; drawPicks(); }
   catch (err) { busy(false); add({ role: "error", text: err.message }); bottom(true); }
 };
-$("#stop").onclick = () => post(`designs/${design.id}/stop`, {});
+$("#stop").onclick = e => { e.target.disabled = true; post(`designs/${design.id}/stop`, {}).catch(() => { e.target.disabled = false; }); };
 
 // ---- Versions and the viewer
 function useViewer(v) { viewer?.close(); viewer = window.viewer = v; $("#measure").setAttribute("aria-pressed", false); }

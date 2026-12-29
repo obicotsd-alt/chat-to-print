@@ -8,6 +8,10 @@ URL, SHOTS = "http://localhost:8080", Path("shots"); SHOTS.mkdir(exist_ok=True)
 get = lambda p="": json.load(urllib.request.urlopen("http://localhost:7000" + p))
 
 
+def rewrite(page, old, new):
+    mine = page.locator(".mine").filter(has_text=old).last; mine.hover(); mine.locator(".edit").click(); page.get_by_label("Your message", exact=True).fill(new); page.locator(".rewrite .primary").click()
+
+
 def run(browser):
     ctx = browser.new_context(viewport={"width": 1360, "height": 850}); page = ctx.new_page(); errors = []; page.on("pageerror", lambda e: errors.append(str(e)))
     say = lambda t: (page.fill("#text", t), page.click("#send"))
@@ -43,6 +47,7 @@ def run(browser):
     x, y = page.evaluate("() => viewer.screen([100, 50, 10])"); b = page.locator("#stage").bounding_box(); assert abs(x - b["width"] / 2) < 3 and abs(y - b["height"] / 2) < 12, (x, y, b)
     page.mouse.click(b["x"] + x, b["y"] + y); expect(page.locator("#readout")).to_contain_text("Flat face"); page.click("[data-view='1,-1.4,0.9']"); page.wait_for_timeout(300); page.screenshot(path=SHOTS / "local.png"); page.click("#measure")
     say("Do you remember?"); said("I remember.")
+    rewrite(page, "Do you remember?", "Do you still remember?"); idle(); said("I remember."); asked = json.dumps(get("/local")[-1]["messages"]); assert "A small block" in asked and "still remember" in asked and "Do you remember?" not in asked, asked
     say("It is crowded"); said("There is room again.")
     say("Write a script"); expect(page.locator("#log .error").last).to_contain_text("supports tool use", timeout=20000); idle()
     assert len(get()) == n, "Claude was asked while the local AI was chosen"

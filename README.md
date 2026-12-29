@@ -53,6 +53,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 - **Measure anything.** Point at a corner, edge or face to light it up, then click to measure it.
 - **Sculpt fine detail.** Parts are exact shapes by default. Turn on **Sculpted** above the message box for ornament and texture. Sculpted models have no STEP file.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
+- **Change your mind.** Stop Claude at any point, or edit a message you sent to get a new answer. Your versions stay.
 - **Catch problems early.** You're warned about parts that are too big, have gaps or float in mid-air.
 - **Edit it yourself.** Take any version into Fusion, Tinkercad or another CAD program, and [bring it back](#editing-in-a-cad-program) as the next version.
 - **Pick your AI.** Chat to Print is built for Claude, through your plan or an API key. You can also try a model on your own network, which is experimental.

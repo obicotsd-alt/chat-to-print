@@ -79,6 +79,21 @@ def forget(d):
         shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
 
 
+def mark(d):
+    """Where this design's chat with Claude Code is now, so that an edited message can go back to it."""
+    p = d.dir / "plan.json"; s = json.loads(p.read_text())["session"] if p.exists() else None
+    f = next((f for f in chats(s) if f.suffix == ".jsonl"), None); return [s, f.stat().st_size] if f else None
+
+
+def rewind(d, to):
+    """Claude Code only ever adds to its record of a chat, so cutting it back to its old length is how it was then."""
+    f = next((f for f in chats(to[0]) if f.suffix == ".jsonl"), None) if to and (mark(d) or [None])[0] == to[0] else None
+    if f and f.stat().st_size >= to[1]:
+        os.truncate(f, to[1])
+    else:
+        forget(d)
+
+
 def setup(d):
     """What this design's chat with Claude Code started with, and whether that chat still exists."""
     p = d.dir / "plan.json"; s = json.loads(p.read_text()) if p.exists() else None

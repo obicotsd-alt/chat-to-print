@@ -27,6 +27,11 @@ def hover_at(page, p):
     return page.evaluate("() => window.viewer.hovered")
 
 
+def rewrite(page, old, new):
+    """Edits a message the way a person does."""
+    mine = page.locator(".mine").filter(has_text=old).last; mine.hover(); mine.locator(".edit").click(); page.get_by_label("Your message", exact=True).fill(new); page.locator(".rewrite .primary").click()
+
+
 def run(browser):
     assert status("/api/designs") == 401 and status("/api/login", data=b'{"password":"wrong"}', method="POST") == 403
     ctx = browser.new_context(viewport={"width": 1360, "height": 850}); page = ctx.new_page(); errors = []
@@ -128,6 +133,18 @@ def run(browser):
     switch.check(); page.screenshot(path=SHOTS / "sculpt.png"); page.fill("#text", "An ornate tile"); page.click("#send"); expect(page.locator("#versions button")).to_have_count(1, timeout=60000); expect(page.locator("#status")).to_be_hidden(timeout=60000)
     page.hover("#name"); expect(page.locator("#sculpt-help")).to_be_hidden(); page.click("#download"); expect(page.locator("#get-stl")).to_be_visible(); expect(page.locator("#get-step")).to_be_hidden(); page.click("#cad [data-close]")
     page.reload(); expect(switch).to_be_checked(timeout=20000); page.click("#open-designs"); page.once("dialog", lambda d: d.accept()); page.click("#design-list li:has-text('Ornate tile') button:has-text('Delete')"); expect(page.locator("#design-list li")).to_have_count(2); page.locator("#design-list li:has-text('Box with lid') .open").click(); expect(switch).not_to_be_checked()
+
+    # Editing a message takes the chat back to it, for Claude as well. Work in progress is stopped, and versions stay.
+    page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible(); page.fill("#text", "Do this slowly"); page.click("#send")
+    expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000); expect(page.locator("#send")).to_be_hidden(); expect(page.locator("#stop")).to_be_visible()
+    rewrite(page, "slowly", "A plate with two holes"); expect(page.locator(".claude strong")).to_have_text("60 mm plate", timeout=60000); expect(page.locator("#status")).to_be_hidden(); expect(page.locator("#name")).to_have_text("Two-hole plate")
+    expect(page.locator(".mine")).to_have_count(1); expect(page.locator("#log .error")).to_have_count(0); expect(page.locator("#versions button")).to_have_count(1)
+    said = lambda t: (page.fill("#text", t), page.click("#send"), expect(page.locator("#status")).to_be_hidden(timeout=60000))
+    said("Make it longer"); expect(page.locator("#versions button")).to_have_count(2, timeout=60000); expect(page.locator("#status")).to_be_hidden(timeout=60000)
+    page.locator(".mine").last.hover(); page.locator(".mine .edit").last.click(); expect(page.locator(".rewrite small")).to_have_text("Claude will answer again. Your versions stay."); page.screenshot(path=SHOTS / "edit.png"); page.keyboard.press("Escape"); expect(page.locator(".mine")).to_have_count(2)
+    rewrite(page, "longer", "Tell me what was said"); expect(page.locator(".claude").last).to_have_text("You said: A plate with two holes / Tell me what was said", timeout=30000); expect(page.locator("#versions button")).to_have_count(2)
+    page.reload(); expect(page.locator(".mine")).to_have_count(2, timeout=20000)
+    page.once("dialog", lambda d: d.accept()); page.click("#open-designs"); page.click("#design-list li >> nth=0 >> text=Delete"); expect(page.locator("#design-list li")).to_have_count(2); page.locator("#design-list li:has-text('Box with lid') .open").click(); expect(page.locator("#floating")).to_be_visible()
 
     # Back up, delete a design, and restore it. The one that's still here isn't touched, and nothing secret is in the file.
     page.click("#open-designs"); name, pack = save("#backups a"); assert re.fullmatch(r"chat-to-print-backup-[\d-]+\.zip", name), name

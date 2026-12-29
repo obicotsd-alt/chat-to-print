@@ -38,6 +38,8 @@ def plan(messages):
     if "remember" in said:
         everything = json.dumps(messages)
         return [("text", "I remember." if "Mounting plate" in everything and "Make it longer" in everything else "I forgot.")]
+    if "what was said" in said:   # everything the person has asked for in this chat, as Claude sees it
+        return [("text", "You said: " + " / ".join(b["text"] for m in messages if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"] if b["type"] == "text" and not b["text"].startswith(("[Note", "<"))))]
     if "longer" in said:
         return [("text", "Making it longer."), ("tool", "edit_model", {"summary": "Longer, 80 mm", "version": 1, "edits": [{"old": "= 60,", "new": "= 80,"}]})]
     if "hovering" in said:

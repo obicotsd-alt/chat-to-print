@@ -82,6 +82,16 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320p
 .claude ul, .claude ol { padding-left: 22px; }
 .build { align-self: flex-start; font-size: 14px; }
 .error { color: var(--bad); }
+.mine { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 88%; }
+.mine .me { max-width: 100% !important; }
+.edit { min-height: 26px; padding: 0 6px; border: 0; background: none; color: var(--soft); font-size: 13px; }
+.edit:hover { color: var(--blue); }
+@media (hover: hover) { .edit { opacity: 0; } .mine:hover .edit, .edit:focus-visible { opacity: 1; } }
+.rewrite { align-self: stretch; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--blue); border-radius: 10px; }
+.rewrite textarea { resize: none; max-height: 40vh; }
+.rewrite small { color: var(--soft); }
+.rewrite small:empty { display: none; }
+.rewrite .pair { justify-content: flex-end; }
 .hello { color: var(--soft); }
 #status { display: flex; align-items: center; gap: 10px; padding: 6px 14px; color: var(--soft); }
 #status button { margin-left: auto; min-height: 34px; }

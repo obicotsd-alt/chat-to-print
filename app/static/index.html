@@ -51,14 +51,14 @@
     </section>
     <section id="chat" aria-label="Chat">
       <div id="log"></div>
-      <div id="status" role="status" hidden><span class="spin"></span><span id="status-text"></span><button id="stop">Stop</button></div>
+      <div id="status" role="status" hidden><span class="spin"></span><span id="status-text"></span></div>
       <div id="chips"></div>
       <div id="mode"><label><input id="sculpt" type="checkbox" role="switch" aria-describedby="sculpt-help">Sculpted</label><button id="sculpt-why" type="button" popovertarget="sculpt-help" aria-label="About sculpted models">?</button>
         <div id="sculpt-help" popover role="tooltip">For carved detail such as ornament and texture. A sculpted model doesn't have a STEP file, so it can't be edited as an exact solid in Fusion and similar programs. Leave this off for exact parts.</div></div>
       <form id="composer">
         <label class="attach" title="Add a photo or 3D model"><span aria-hidden="true">+</span><span class="sr">Add a photo or 3D model</span><input id="file" type="file" multiple accept="image/*,.heic,.heif,.stl,.3mf,.step,.stp,.obj,.ply,.off,.glb,model/*"></label>
         <textarea id="text" rows="1" placeholder="Describe your part" aria-label="Message"></textarea>
-        <button class="primary" id="send">Send</button>
+        <button class="primary" id="send">Send</button><button type="button" id="stop" hidden>Stop</button>
       </form>
     </section>
   </main>

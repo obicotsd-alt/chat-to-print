@@ -161,10 +161,16 @@ def history_file(d):
     return d.dir / "local.json"
 
 
+def rewind(d, ids):
+    """Drops the messages with these ids, and all that followed."""
+    path = history_file(d); history = json.loads(path.read_text()) if path.exists() else []
+    k = next((i for i, m in enumerate(history) if m.get("asked") in ids), len(history)); store.write(path, json.dumps(history[:k]))
+
+
 async def talk(d, content):
     to = ai.saved["local"]; path = history_file(d); me = (to["url"], to["model"])
     history = json.loads(path.read_text()) if path.exists() else []
-    history.append({"role": "user", "asked": True, "content": convert(content)}); store.write(path, json.dumps(history)); kept = d.draft; built = False
+    history.append({"role": "user", "asked": d.asking or True, "content": convert(content)}); store.write(path, json.dumps(history)); kept = d.draft; built = False
     try:
         async with connect(to.get("key")) as http:
             for _ in range(agent.MAX_STEPS):

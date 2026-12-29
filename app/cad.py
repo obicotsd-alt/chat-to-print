@@ -39,8 +39,8 @@ def changes(d):
         lines = [f"Version {v['n']}, {time.strftime('%Y-%m-%d %H:%M', time.gmtime(v['created']))} UTC: {v['summary']}"]
         if v.get("from"):
             lines.append(f"  Changed by hand, starting from version {v['from']}")
-        elif asked.get(v["n"]):
-            lines.append(f"  Asked for: {asked[v['n']][:300]}")
+        elif asked.get(v["n"]) or v.get("asked"):
+            lines.append(f"  Asked for: {(asked.get(v['n']) or v['asked'])[:300]}")
         lines.append("  Size: " + " x ".join(f"{x:.2f}" for x in s["size"]) + f" mm, volume {s['volume_cm3']} cm3" + (" (same as the version before)" if now == before else ""))
         if not v.get("step"):
             lines.append("  A mesh, so there is no STEP file")

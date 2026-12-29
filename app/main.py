@@ -1,5 +1,5 @@
 """Web server: sign-in, designs, chat, files and slicing."""
-import asyncio, base64, hashlib, hmac, io, json, os, re, secrets, time
+import asyncio, base64, copy, hashlib, hmac, io, json, os, re, secrets, time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -169,6 +169,10 @@ def delete(id: str):
     plan.forget(d); d.delete(); return {"ok": True}
 
 
+def page_state(d):
+    return {**copy.deepcopy(d.state), "live": dict(d.live), "sculpt": d.sculpted(), "ai": ai.public(), "printer": agent.printer, "busy": bool(d.task)}
+
+
 @app.get("/api/designs/{id}/events")
 async def events(id: str, request: Request):
     """The page's live feed: everything so far, then each change. It reconnects by itself, so a phone can sleep."""
@@ -177,7 +181,7 @@ async def events(id: str, request: Request):
     async def feed():
         q = asyncio.Queue(); d.listeners.add(q)
         try:
-            yield f"data: {json.dumps({'type': 'state', **d.state, 'sculpt': d.sculpted(), 'ai': ai.public(), 'printer': agent.printer, 'live': d.live, 'busy': bool(d.task)})}\n\n"
+            yield f"data: {json.dumps({'type': 'state', **page_state(d)})}\n\n"
             while True:
                 try:
                     yield f"data: {json.dumps(await asyncio.wait_for(q.get(), 20))}\n\n"
@@ -207,12 +211,26 @@ def save_input(d, name, data):
     (d.dir / "inputs" / name).write_bytes(data); return name
 
 
+async def halt(d):
+    """Stops the work and waits until everything is tidied up."""
+    task = d.task; task.cancel(); await asyncio.wait({task})
+    if d.task is task:   # stopped before it began, so it couldn't tidy up itself
+        d.task = d.asking = None; d.live.update(status="", text=""); d.save(); d.send("done")
+
+
 @app.post("/api/designs/{id}/message")
-async def message(id: str, text: str = Form(""), context: str = Form("{}"), files: list[UploadFile] = File([])):
-    d = Design.get(id); text = text.strip()[:20000]
+async def message(id: str, text: str = Form(""), context: str = Form("{}"), edit: int | None = Form(None), files: list[UploadFile] = File([])):
+    """A new message, or with edit, new words for the message at that place in the chat. Whatever followed it goes, except versions."""
+    d = Design.get(id); text = text.strip()[:20000]; old = None
+    if edit is not None:
+        old = d.state["chat"][edit] if 0 <= edit < len(d.state["chat"]) else None
+        if not old or old["role"] != "user":
+            raise HTTPException(409, "That message has changed. Reload the page and try again.")
+        if d.task and d.asking:
+            await halt(d)
     if d.task:
         raise HTTPException(409, "Still working on the last message.")
-    if not text and not files:
+    if not text and not files and not (old and (old["photos"] or old["models"])):
         raise HTTPException(400, "Write a message or attach a file.")
     content, photos, models, notes = [], [], [], []
     for f in files[:8]:
@@ -225,18 +243,28 @@ async def message(id: str, text: str = Form(""), context: str = Form("{}"), file
             except Exception:
                 raise HTTPException(415, f"Can't open {f.filename}. Use a photo, or a model saved as 3MF, STL, STEP, OBJ, PLY, OFF or GLB.")
             content.append(agent.image(d.dir / "photos" / photos[-1], "image/jpeg"))
-    c = json.loads(context); picked = [str(s)[:300] for s in c.get("selection", [])][:2]
-    if isinstance(c.get("version"), int):
-        notes.append(f"On their screen: version {c['version']} of {len(d.state['versions'])}.")
+    if old:
+        photos, models = old["photos"], old["models"]; content = [agent.image(d.dir / "photos" / p, "image/jpeg") for p in photos]
+    c = json.loads(context); picked = old["selection"] if old else [str(s)[:300] for s in c.get("selection", [])][:2]
+    on = old.get("on") if old else c.get("version")
+    if isinstance(on, int):
+        notes.append(f"On their screen: version {on} of {len(d.state['versions'])}.")
     notes += [f"Selected: {s}" for s in picked]
+    if old:   # nothing can fail from here on, so the old wording may go
+        if edit == 0 and d.state.get("named") == "object":
+            del d.state["named"]
+        notes += agent.rewind(d, edit)
     d.state["sculpt"] = d.sculpting = d.sculpted(); notes.append(agent.SCULPTED if d.sculpting else agent.EXACT)
     content.append(agent.text("[Note from the app]\n" + "\n".join(notes)))
     content.append(agent.text(text or "See the attached file."))
     if not d.state["chat"] and "named" not in d.state and likely_name(text):
         d.state["name"] = likely_name(text); d.send("name", name=d.state["name"])
+    d.asking = agent.mark(d)
     # Set before anything else can run, so two messages can't start together.
     d.task = asyncio.create_task(agent.turn(d, content, models))
-    d.say({"role": "user", "text": text, "photos": photos, "models": models, "selection": picked})
+    if old:
+        d.send("state", **page_state(d))
+    d.say({"role": "user", "id": d.asking, "text": text, "photos": photos, "models": models, "selection": picked} | ({"on": on} if isinstance(on, int) else {}))
     return {"ok": True}
 
 
@@ -256,7 +284,7 @@ async def edited(id: str, version: int = Form(), file: UploadFile = File()):
 async def stop(id: str):
     d = Design.get(id)
     if d.task:
-        d.task.cancel()
+        await halt(d)
     return {"ok": True}
 
 
