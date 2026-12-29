@@ -50,9 +50,9 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 
 - **Start from a photo.** Include a ruler or a known measurement for scale.
 - **Start from a model.** Attach a 3MF, STL, STEP, OBJ, PLY, OFF or GLB file to change it, or to fit something to it.
-- **Measure anything.** Pick corners, edges, circles and faces to get lengths, diameters, areas, distances and angles.
+- **Measure anything.** Point at a corner, edge or face to light it up, then click to measure it.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
-- **Get warned.** Parts that are too big for your printer, have gaps or float in mid-air are pointed out before you print.
+- **Catch problems early.** You're warned about parts that are too big, have gaps or float in mid-air.
 - **Edit it yourself.** Take any version into Fusion, Tinkercad or another CAD program, and [bring it back](#editing-in-a-cad-program) as the next version.
 - **Pick your AI.** Chat to Print is built for Claude, through your plan or an API key. You can also try a model on your own network, which is experimental.
 
@@ -88,7 +88,7 @@ Open the settings file with `nano .env` and fill in:
 docker compose up -d --build
 ```
 
-The first start takes several minutes. Then open `http://<server address>:8080` and sign in.
+The first start takes several minutes. Then open `http://<server address>:8080`, sign in, and tick your printer.
 
 **Try this first:** *"A desk holder for 6 AA batteries, with AA on the front"*
 
@@ -158,14 +158,20 @@ Small models struggle most. If a part doesn't come out right, switch to Claude.
 
 ## Printers and profiles
 
-The first time you sign in, tick the Bambu Lab printers you have and their nozzle sizes. For each one, choose:
+The first time you sign in, tick the Bambu Lab printers you have. Bambu's stock profiles are included. You can add your own, or turn the stock ones off and use only yours.
 
-- **Bambu's stock profiles.** They're included, so there's nothing to download.
-- **Only your own profiles.** Upload at least one process and one filament profile for that printer, or you won't be able to slice.
+To change this later, open **Designs > Printers and profiles**. It applies to everyone using the site.
 
-You can also use both together. To get your own profiles, choose **File > Export > Export Preset Bundle** in Bambu Studio, then **Upload profiles** on the page. It takes `.bbscfg`, `.bbsflmt`, `.zip` and `.json` files. Scripts that run after slicing are left out.
+<details>
+<summary><b>Use your own profiles</b></summary>
+<br>
 
-If you have more than one printer, pick the one to design for there or in the **Slice & print** window. To change anything later, open **Designs > Printers and profiles**. These choices apply to everyone using the site.
+1. In Bambu Studio, choose **File > Export > Export Preset Bundle**.
+2. On the page, open **Printers and profiles** and press **Upload profiles**.
+
+Without the stock profiles, you need at least one process and one filament profile for a printer before you can slice.
+
+</details>
 
 ## Printing
 
@@ -203,9 +209,7 @@ When you're done, export your part (STEP is best), press **Download & edit** aga
 
 ## Backing up
 
-Open **Designs** and press **Back up all**. You get one ZIP with every design, version, photo and chat, and no passwords or keys. Keep it somewhere other than the server.
-
-To bring designs back, or move them to a new server, press **Restore a backup** in the same place. It adds the designs that are missing and never changes the ones already there. Sliced files aren't included, so slice again when you need one.
+Open **Designs** and press **Back up all** to get one ZIP with every design, photo and chat, and no passwords or keys. **Restore a backup**, in the same place, adds the designs that are missing and leaves the others alone.
 
 ## If something goes wrong
 
@@ -220,7 +224,7 @@ Still stuck? [Open an issue](https://github.com/obicotsd-alt/chat-to-print/issue
 
 ## Settings
 
-Everything is in `.env`. After a change, run `docker compose up -d`.
+These are in `.env`. After a change, run `docker compose up -d`.
 
 | Setting | What it does | Default |
 |---|---|---|
@@ -228,14 +232,8 @@ Everything is in `.env`. After a change, run `docker compose up -d`.
 | `CLAUDE_USE` | Which Claude to start with if both are filled in: `plan` or `api` | `plan` |
 | `CLAUDE_MODEL` | The Claude model for new designs | `claude-opus-5-6` |
 | `CLAUDE_EFFORT` | `low` (cheaper), `medium` or `high`, for new designs | `medium` |
-| `PRINTER_PROFILE` | Your printer | `Bambu Lab P1S 0.4 nozzle` |
-| `PROCESS_PROFILE` | Print quality | `0.20mm Standard @BBL X1C` |
-| `FILAMENT_PROFILE` | Filament | `Generic PLA` |
-| `PLATE` | Build plate | `Textured PEI Plate` |
 
-Spell the last four exactly as Bambu Studio does.
-
-The last four are only starting points. What you choose [on the page](#printers-and-profiles) comes first.
+Printers are chosen [on the page](#printers-and-profiles).
 
 > [!WARNING]
 > Your designs live in the `chat-to-print_designs` Docker volume. `docker compose down -v` deletes them for good, so [back up](#backing-up) first.
