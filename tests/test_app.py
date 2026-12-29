@@ -57,7 +57,8 @@ def run(browser):
     expect(page.locator("#name")).to_have_text("Two-hole plate"); expect(page.locator("#cost")).to_contain_text("$0.0")
 
     # Measure: two holes, then opposite sides.
-    page.click("#measure"); page.click("[data-view='0,-0.001,1']"); page.click("[data-filter=edge]"); page.wait_for_timeout(400)
+    sizes = page.locator(".extent:visible"); expect(sizes).to_have_count(0); page.click("#measure"); expect(sizes).to_have_text(["60.0 mm", "40.0 mm", "10.0 mm"]); assert page.evaluate("() => { const p = document.querySelector('#panel').getBoundingClientRect(); return [...document.querySelectorAll('.extent')].every(e => { const r = e.getBoundingClientRect(); return r.left > p.right || r.top > p.bottom || r.right < p.left || r.bottom < p.top; }); }"), "a size is behind the panel"; page.screenshot(path=SHOTS / "outside.png")   # the box around the model, with its sizes
+    page.click("[data-view='0,-0.001,1']"); page.click("[data-filter=edge]"); page.wait_for_timeout(400); expect(sizes).to_have_text(["60.0 mm", "40.0 mm"])   # from above, the height is seen end on
     assert hover_at(page, [20, 0, 10]).startswith("edge"); expect(page.locator("#readout")).not_to_contain_text("10.00 mm"); page.screenshot(path=SHOTS / "hover-edge.png")
     page.click("[data-filter=face]"); assert page.evaluate("() => window.viewer.hovered") is None, "still lit after the mouse left"
     assert hover_at(page, [0, 0, 10]).startswith("face"); page.screenshot(path=SHOTS / "hover-face.png"); page.click("[data-filter=point]"); assert "," in hover_at(page, [15, 0, 10]); page.click("[data-filter=edge]")

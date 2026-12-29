@@ -50,7 +50,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 
 - **Start from a photo.** Include a ruler or a known measurement for scale.
 - **Start from a model.** Attach a 3MF, STL, STEP, OBJ, PLY, OFF or GLB file to change it, or to fit something to it.
-- **Measure anything.** Point at a corner, edge or face to light it up, then click to measure it.
+- **Measure anything.** See the outside size at a glance. Point at a corner, edge or face to light it up, then click to measure it.
 - **Sculpt fine detail.** Parts are exact shapes by default. Turn on **Sculpted** above the message box for ornament and texture. Sculpted models have no STEP file.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
 - **Change your mind.** Stop Claude at any point, or edit a message you sent to get a new answer. Your versions stay.

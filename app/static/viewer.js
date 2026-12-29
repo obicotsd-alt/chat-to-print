@@ -7,7 +7,7 @@ const vec = p => new THREE.Vector3(...p);
 
 export class Viewer {
   constructor(box, onPick) {
-    this.box = box; this.onPick = onPick; this.filter = "all"; this.measuring = false; this.marks = []; this.model = null;
+    this.box = box; this.onPick = onPick; this.filter = "all"; this.on = false; this.marks = []; this.model = null;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     box.prepend(this.renderer.domElement);
@@ -22,11 +22,16 @@ export class Viewer {
     // Everything about the model sits in a holder that puts it in the middle of the plate. Its own coordinates stay as Claude knows them.
     this.holder = new THREE.Group(); this.scene.add(this.holder); this.marksGroup = new THREE.Group(); this.hoverGroup = new THREE.Group(); this.holder.add(this.marksGroup, this.hoverGroup);
     this.tag = document.createElement("div"); this.tag.className = "dimension"; this.tag.hidden = true; box.append(this.tag);
+    this.sizes = [0, 1, 2].map(() => { const s = document.createElement("div"); s.className = "extent"; s.hidden = true; box.append(s); return s; }); this.frameColor = dark ? 0xe8ecf4 : 0x3d4759;
     this.watch = new ResizeObserver(() => this.resize()); this.watch.observe(box); this.resize(); this.listen();
     // The browser can take 3D graphics away, for example after a graphics driver crash. It often gives them back.
     this.renderer.domElement.addEventListener("webglcontextlost", () => { this.lost = setTimeout(() => this.onLost?.(), 3000); });
     this.renderer.domElement.addEventListener("webglcontextrestored", () => { clearTimeout(this.lost); this.draw(); });
   }
+
+  // Measuring also shows the box that the model fills, with its outside sizes.
+  get measuring() { return this.on; }
+  set measuring(on) { this.on = on; if (this.frame) this.frame.visible = on; this.draw(); }
 
   resize() {
     const w = this.box.clientWidth, h = this.box.clientHeight; if (!w || !h) return;
@@ -35,11 +40,11 @@ export class Viewer {
 
   draw() {
     if (this.queued) return; this.queued = true;
-    requestAnimationFrame(() => { this.queued = false; this.renderer.render(this.scene, this.camera); this.placeTag(); });
+    requestAnimationFrame(() => { this.queued = false; this.renderer.render(this.scene, this.camera); this.placeTag(); this.placeSizes(); });
   }
 
   show(data, keepCamera) {
-    if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid.geometry.dispose(); this.lines.geometry.dispose(); }
+    if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid.geometry.dispose(); this.lines.geometry.dispose(); this.unframe(); }
     this.model = data; this.clear(); this.hover(null);
     const pos = new Float32Array(data.positions), geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -57,11 +62,13 @@ export class Viewer {
     for (const e of data.edges) if (e.type === "CIRCLE") { const k = e.center.map(v => v.toFixed(3)).join(); if (!seen.has(k)) put(e.center, true); }
     this.corners = [...seen.values()].slice(0, 20000);
     geo.computeBoundingBox(); const b = geo.boundingBox; this.holder.position.set(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z); this.holder.updateMatrixWorld(true);
+    this.frame = new THREE.Box3Helper(b, this.frameColor); this.frame.visible = this.on; this.holder.add(this.frame);
     if (!keepCamera) this.fit(); this.draw();
   }
 
-  reset() { if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid = null; } this.clear(); this.hover(null); }
-  close() { this.watch.disconnect(); this.controls.dispose(); this.renderer.dispose(); this.renderer.domElement.remove(); this.tag.remove(); }
+  reset() { if (this.solid) { this.holder.remove(this.solid, this.lines); this.solid = null; this.unframe(); } this.clear(); this.hover(null); }
+  close() { this.watch.disconnect(); this.controls.dispose(); this.renderer.dispose(); this.renderer.domElement.remove(); this.tag.remove(); this.sizes.forEach(s => s.remove()); }
+  unframe() { this.holder.remove(this.frame); this.frame.dispose(); this.frame = null; }
 
   // Smooth shading inside each face, sharp between faces.
   normals(pos, data) {
@@ -185,13 +192,33 @@ export class Viewer {
   }
 
   mark(picks, line, label) {
-    this.clear(); const size = this.size();
+    this.clear(); const size = this.size(); for (const s of this.sizes) s.classList.toggle("quiet", picks.length > 0);
     picks.forEach((k, i) => this.marksGroup.add(this.drawn(k, COLORS[i], 0.6)));
     if (line && vec(line[0]).distanceTo(vec(line[1])) > 0.01) {
       this.marksGroup.add(this.tube(line, 0xd6246e, size * 0.6), this.ball(line[0], 0xd6246e, size * 1.3), this.ball(line[1], 0xd6246e, size * 1.3));
       this.tagAt = line[0].map((v, i) => (v + line[1][i]) / 2); this.tag.textContent = label; this.tag.hidden = false;
     }
     this.draw();
+  }
+
+  // The sizes sit on the edges that meet at the corner nearest the eye. An edge seen end on has no room for one.
+  placeSizes() {
+    const shown = this.on && this.solid, b = shown && this.solid.geometry.boundingBox, axes = ["x", "y", "z"]; if (!shown) { for (const s of this.sizes) s.hidden = true; return; }
+    const eye = this.camera.position.clone().sub(this.holder.position), near = {}, far = {};
+    for (const a of axes) { const high = eye[a] > (b.min[a] + b.max[a]) / 2; near[a] = high ? b.max[a] : b.min[a]; far[a] = high ? b.min[a] : b.max[a]; }
+    // Clear of the buttons, the panel and each other: along the nearest edge if there's room, else on one that runs beside it.
+    const home = this.box.getBoundingClientRect(), taken = [...this.box.parentElement.querySelectorAll("#tools, #panel")].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => [r.left - home.left, r.top - home.top, r.right - home.left, r.bottom - home.top]);
+    const free = ([x, y]) => x > 40 && y > 12 && x < home.width - 40 && y < home.height - 12 && !taken.some(r => x + 38 > r[0] && x - 38 < r[2] && y + 12 > r[1] && y - 12 < r[3]);
+    this.sizes.forEach((s, i) => {
+      const j = i ? 0 : 1; let first = null, spot = null;
+      for (const [u, v] of [[near, near], [near, far], [far, near], [far, far]]) {
+        const at = f => axes.map((a, n) => n === i ? near[a] + (far[a] - near[a]) * f : (n === j ? u : v)[a]), p = this.screen(at(0)), q = this.screen(at(1));
+        if (!p || !q || Math.hypot(p[0] - q[0], p[1] - q[1]) < 36) continue;
+        const spots = [0.5, 0.65, 0.35, 0.8, 0.2, 0.92, 0.08].map(f => this.screen(at(f))).filter(Boolean); first ??= spots[0]; spot = spots.find(free); if (spot) break;
+      }
+      spot ??= first; s.hidden = !spot; if (!spot) return; taken.push([spot[0] - 38, spot[1] - 12, spot[0] + 38, spot[1] + 12]);
+      s.textContent = `${(b.max[axes[i]] - b.min[axes[i]]).toFixed(1)} mm`; s.style.transform = `translate(-50%, -50%) translate(${spot[0]}px, ${spot[1]}px)`;
+    });
   }
 
   placeTag() {
