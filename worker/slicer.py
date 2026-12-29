@@ -46,6 +46,19 @@ def options():
     return {"printer": PRINTER, **found, "plates": PLATES, "default": {"process": PROCESS, "filament": FILAMENT, "plate": PLATE}}
 
 
+def printer():
+    """What the AI and the size check need to know, from the profiles chosen in .env."""
+    first = lambda v: v[0] if isinstance(v, list) else v
+    out = {"name": re.sub(r" [\d.]+ nozzle$", "", PRINTER), "space": [256, 256, 256], "nozzle": .4, "layer": .2, "material": "PLA"}
+    try:
+        m = load("machine", PRINTER); corners = [[float(v) for v in p.split("x")] for p in m["printable_area"]]
+        out["space"] = [max(c) - min(c) for c in zip(*corners)] + [float(first(m["printable_height"]))]; out["nozzle"] = float(first(m["nozzle_diameter"]))
+        out["layer"] = float(first(load("process", PROCESS)["layer_height"])); out["material"] = first(load("filament", FILAMENT)["filament_type"])
+    except (SliceError, KeyError, ValueError, TypeError) as e:
+        print(f"Couldn't read everything about {PRINTER!r}: {e!r}. Check the names in .env.", flush=True)
+    return out
+
+
 def slice_stl(stl, name, o):
     machine, process = load("machine", PRINTER), load("process", o.get("process") or PROCESS)
     filament = load("filament", o.get("filament") or FILAMENT)

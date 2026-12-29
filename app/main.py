@@ -10,8 +10,8 @@ from PIL import Image, ImageOps
 from starlette.background import BackgroundTask
 from pillow_heif import register_heif_opener
 
-import agent, ai, cad, local, plan
-from store import Design, secret
+import agent, ai, backup, cad, local, plan
+from store import ROOT, Design, secret
 
 register_heif_opener()
 Design.name_older()
@@ -124,6 +124,29 @@ def designs():
 @app.post("/api/designs")
 def new_design():
     return Design.create().state
+
+
+@app.get("/api/backup")
+def back_up():
+    return StreamingResponse(backup.pack(), media_type="application/zip",
+                             headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="chat-to-print-backup-{time.strftime("%Y-%m-%d")}.zip"'})
+
+
+@app.post("/api/restore")
+async def restore(request: Request):
+    """Takes a backup as the request's body and keeps it with the designs meanwhile, because /tmp is in memory."""
+    path = ROOT / f"restore-{secrets.token_hex(6)}.zip"
+    try:
+        with path.open("wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        return await asyncio.to_thread(backup.restore, path)
+    except backup.BadBackup as e:
+        raise HTTPException(422, str(e))
+    except OSError:
+        raise HTTPException(507, "The server couldn't save that backup. It may be out of space.")
+    finally:
+        path.unlink(missing_ok=True)
 
 
 @app.patch("/api/designs/{id}")

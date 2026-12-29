@@ -39,6 +39,7 @@ SYSTEM = """You design 3D-printable parts in a chat. The person sees your latest
 
 # Printing rules
 The printer is a Bambu Lab P1S with a 0.4 mm nozzle and a 256 mm cube of space, usually with PLA at 0.2 mm layers.
+- Several separate parts go side by side with a gap between them, each flat on Z = 0. Never show a lid or another loose part hovering where it will go.
 - Walls at least 1.2 mm, and 3 mm or more where they carry load. Fillet inside corners that carry load.
 - Clearance per side: 0.2 mm for a snug fit, 0.3 to 0.4 mm for sliding. Add 0.2 mm to hole diameters.
 - Model the part in its printing orientation with a flat face down, so that layers run along the load. Prefer slopes of 45 degrees or less to supports, and say so when supports are needed.
@@ -51,6 +52,22 @@ The printer is a Bambu Lab P1S with a 0.4 mm nozzle and a 256 mm cube of space, 
 
 # Limits
 Don't design weapons, weapon parts or accessories, or replicas of them. If a part holds a person's weight, is for a small child, or could hurt someone if it failed, say plainly that it is untested."""
+
+P1S = "The printer is a Bambu Lab P1S with a 0.4 mm nozzle and a 256 mm cube of space, usually with PLA at 0.2 mm layers."
+WALLS = "Walls at least 1.2 mm,"
+assert P1S in SYSTEM and WALLS in SYSTEM
+RULES = SYSTEM
+
+
+async def learn_printer():
+    """Puts the printer from .env into the instructions. If the worker can't say, they stay as they were."""
+    global SYSTEM
+    p = (await worker("/printer")).get("printer")
+    if p:
+        x, y, z = (f"{v:g}" for v in p["space"]); space = f"a {x} mm cube" if x == y == z else f"{x} x {y} x {z} mm"
+        line = f"The printer is a {p['name']} with a {p['nozzle']:g} mm nozzle and {space} of space, usually with {p['material']} at {p['layer']:g} mm layers."
+        SYSTEM = RULES.replace(P1S, line).replace(WALLS, f"Walls at least {max(1.2, 3 * p['nozzle']):g} mm,")
+
 
 CODE = {"type": "string", "description": "The complete script."}
 TOOLS = [
@@ -120,9 +137,12 @@ text = lambda s: {"type": "text", "text": s}
 
 
 def figures(s):
+    up = s.get("floating") or []   # versions from before this check don't have it
+    warning = (f" PROBLEM: {len(up)} separate piece{'s start' if len(up) > 1 else ' starts'} in mid-air, " + ", ".join(f"{z:.1f}" for z in up[:5]) +
+               " mm above the bed, with nothing underneath. It can't print like this: move it onto the bed beside the rest, or join it.") if up else ""
     return (f"Size {s['size'][0]:.2f} x {s['size'][1]:.2f} x {s['size'][2]:.2f} mm, volume {s['volume_cm3']} cm3, separate bodies: {s['bodies']}, "
             f"watertight: {s['watertight']}, fits the printer: {s['fits_bed']}, area touching the bed: {s['bed_contact_mm2']} mm2, "
-            f"overhangs steeper than 45 degrees (bridges included): {s['steep_overhang_mm2']} mm2.")
+            f"overhangs steeper than 45 degrees (bridges included): {s['steep_overhang_mm2']} mm2." + warning)
 
 
 async def run_tool(d, name, args):
@@ -262,7 +282,7 @@ async def turn(d, content, models=()):
     try:
         if not use:
             raise CantOpen("No AI is set up yet. Choose one at the top right.")
-        earlier = missed(d, use)
+        await learn_printer(); earlier = missed(d, use)
         opened = []
         for name in models:
             opened += await open_model(d, name)

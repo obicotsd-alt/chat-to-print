@@ -49,6 +49,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320p
 .dimension { position: absolute; top: 0; left: 0; padding: 2px 8px; border-radius: 6px; background: #d6246e; color: #fff; font: 600 14px/1.4 system-ui, sans-serif; pointer-events: none; white-space: nowrap; }
 #info { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; padding: 6px 12px; font-size: 14px; color: var(--soft); border-top: 1px solid var(--line); background: var(--panel); }
 #info { align-items: center; }
+#floating { margin: 0; padding: 6px 12px; font-size: 14px; border-top: 1px solid var(--line); background: var(--panel); }
 #download { min-height: 32px; padding: 0 12px; color: var(--ink); }
 #versions { display: flex; gap: 8px; padding: 8px 12px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel); }
 #versions:empty { display: none; }
@@ -90,6 +91,12 @@ dialog::backdrop { background: #0a0e1688; }
 #design-list li { display: flex; gap: 6px; }
 #design-list .open { flex: 1; min-width: 0; height: auto; padding: 8px 12px; text-align: left; }
 #design-list small { display: block; color: var(--soft); }
+#backups { display: grid; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+#backups h3 { margin: 0; font-size: 16px; }
+#backups p:not(.error) { color: var(--soft); font-size: 14px; }
+#backups p:empty { display: none; }
+#backups label { cursor: pointer; }
+#backups label:focus-within { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); }
 #slice-form, #local-form, #found { display: grid; gap: 12px; }
 #local-form p:not(.error) { color: var(--soft); font-size: 14px; }
 #local-form p:empty { display: none; }
@@ -108,7 +115,7 @@ dialog::backdrop { background: #0a0e1688; }
 #cad p:empty { display: none; }
 #cad label { cursor: pointer; }
 #cad label:focus-within { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); }
-#sliced a.button, #cad .button { display: grid; place-content: center; min-height: 46px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
+#sliced a.button, #cad .button, #backups .button { display: grid; place-content: center; min-height: 46px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
 
 @media (max-width: 800px) {
   main { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }

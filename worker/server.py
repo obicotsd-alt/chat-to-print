@@ -12,6 +12,7 @@ import slicer
 HERE = os.path.dirname(os.path.abspath(__file__))
 TIMEOUT = int(os.environ.get("BUILD_TIMEOUT") or 150)
 MEMORY = int(os.environ.get("BUILD_MEMORY_MB") or 4096) << 20
+PRINTER = slicer.printer()
 busy = Semaphore(int(os.environ.get("WORKER_JOBS") or 2))
 
 
@@ -26,7 +27,7 @@ def build(job):
         open(f"{t}/model.py", "w").write(job["code"]); os.mkdir(f"{t}/inputs")
         for name, data in job.get("inputs", {}).items():
             open(f"{t}/inputs/{os.path.basename(name)}", "wb").write(base64.b64decode(data))
-        env = {"PATH": os.environ["PATH"], "HOME": t, "OPENBLAS_NUM_THREADS": "2", "OMP_NUM_THREADS": "2", "PART_NAME": str(job.get("name") or "")[:80].replace("\0", "")}
+        env = {"PATH": os.environ["PATH"], "HOME": t, "OPENBLAS_NUM_THREADS": "2", "OMP_NUM_THREADS": "2", "PRINT_SPACE": ",".join(str(v) for v in PRINTER["space"]), "PART_NAME": str(job.get("name") or "")[:80].replace("\0", "")}
         cmd = [sys.executable, f"{HERE}/build.py", t] + (["--script-only"] if job.get("script_only") else [])
         p = subprocess.Popen(cmd, env=env, cwd=t, preexec_fn=limits, start_new_session=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -64,7 +65,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
     def do_GET(self):
-        self.reply(200, OPTIONS) if self.path == "/options" else self.reply(404, {})
+        out = {"/options": lambda: OPTIONS, "/printer": lambda: {"printer": PRINTER}}.get(self.path)
+        self.reply(200, out()) if out else self.reply(404, {})
 
     def do_POST(self):
         job = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

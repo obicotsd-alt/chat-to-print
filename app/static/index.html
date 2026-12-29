@@ -40,6 +40,7 @@
         </div>
         <div id="readout" aria-live="polite"></div>
       </div>
+      <p id="floating" class="error" role="status" hidden></p>
       <div id="info" hidden><span id="size"></span><button id="download">Download &amp; edit</button></div>
       <nav id="versions" aria-label="Versions"></nav>
     </section>
@@ -56,7 +57,15 @@
   </main>
 </div>
 
-<dialog id="designs"><div class="top"><h2>Designs</h2><button data-close>Close</button></div><button id="new" class="primary">New design</button><ul id="design-list"></ul></dialog>
+<dialog id="designs"><div class="top"><h2>Designs</h2><button data-close>Close</button></div><button id="new" class="primary">New design</button><ul id="design-list"></ul>
+  <section id="backups">
+    <h3>Backup</h3>
+    <p>One file with every design, version, photo and chat. It holds no passwords or keys. Restoring adds designs that are missing and leaves the others alone.</p>
+    <a class="button" href="/api/backup" download>Back up all</a>
+    <label class="button">Restore a backup<input class="sr" id="backup" type="file" accept=".zip,application/zip"></label>
+    <p id="backup-note" role="status"></p>
+  </section>
+</dialog>
 
 <dialog id="local">
   <div class="top"><h2>Local AI</h2><button data-close>Close</button></div>

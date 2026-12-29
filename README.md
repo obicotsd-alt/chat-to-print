@@ -15,13 +15,10 @@
   <a href="#security-and-privacy">Security</a>
 </p>
 
-> [!WARNING]
-> **This project isn't finished.** It's a work in progress, so expect bugs, missing features and changes that may break things. It comes as is, with no guarantees. Check every part before you print or rely on it, and keep copies of designs you care about.
-
 Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Chat to Print runs in Docker on your own server, and you use it from a browser on any computer, tablet or phone on your network.
 
 > [!IMPORTANT]
-> **This project isn't finished and is still being tested.** Expect bugs and missing pieces, and features may change without notice. It comes with no guarantees, so check every part and its measurements before you print or rely on it.
+> **This project isn't finished and is still being tested.** Expect bugs, missing pieces and changes that may break things. It comes as is, with no guarantees: check every part and its measurements before you print or rely on it, and [back up](#backing-up) designs you care about.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
@@ -54,6 +51,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
 - **Start from a model.** Attach a 3MF, STL, STEP, OBJ, PLY, OFF or GLB file to change it, or to fit something to it.
 - **Measure anything.** Pick corners, edges, circles and faces to get lengths, diameters, areas, distances and angles.
 - **Go back at any time.** Every change is kept as a version, and you can carry on from any of them.
+- **Get warned.** Parts that are too big for your printer, have gaps or float in mid-air are pointed out before you print.
 - **Edit it yourself.** Take any version into Fusion, Tinkercad or another CAD program, and [bring it back](#editing-in-a-cad-program) as the next version.
 - **Pick your AI.** Chat to Print is built for Claude, through your plan or an API key. You can also try a model on your own network, which is experimental.
 
@@ -167,7 +165,7 @@ Small models struggle most. If a part doesn't come out right, switch to Claude.
 > [!NOTE]
 > **On a phone or tablet** you can design, measure and slice, but the last step needs a computer with Bambu Studio. You can also download the sliced file and send it to that computer.
 
-The defaults are for a **P1S with a 0.4 mm nozzle**. For another printer, see [Settings](#settings).
+The defaults are for a **P1S with a 0.4 mm nozzle**. For another Bambu Lab printer, see [Settings](#settings).
 
 <p align="center">
   <picture>
@@ -190,6 +188,12 @@ When you're done, export your part (STEP is best), press **Download & edit** aga
 
 > [!NOTE]
 > A STEP file holds the finished shape, not the steps that made it, so there are no sketches or timeline to edit. A version that started as a mesh, such as an STL, has no STEP file. Ask in the chat to rebuild it as an exact solid first.
+
+## Backing up
+
+Open **Designs** and press **Back up all**. You get one ZIP with every design, version, photo and chat, and no passwords or keys. Keep it somewhere other than the server.
+
+To bring designs back, or move them to a new server, press **Restore a backup** in the same place. It adds the designs that are missing and never changes the ones already there. Sliced files aren't included, so slice again when you need one.
 
 ## If something goes wrong
 
@@ -217,10 +221,12 @@ Everything is in `.env`. After a change, run `docker compose up -d`.
 | `FILAMENT_PROFILE` | Filament | `Generic PLA` |
 | `PLATE` | Build plate | `Textured PEI Plate` |
 
-Spell the last four exactly as Bambu Studio does. **For a printer other than the P1S**, also edit the printing rules in [`app/agent.py`](app/agent.py), which tell the AI about the printer's size and nozzle.
+Spell the last four exactly as Bambu Studio does.
+
+**For another Bambu Lab printer**, change `PRINTER_PROFILE`, and choose a `PROCESS_PROFILE` and `FILAMENT_PROFILE` made for it. The size check and what the AI knows about your printer follow from these. Designs you already started keep the printer they were started for. Only the P1S has been tried with real prints so far.
 
 > [!WARNING]
-> Your designs live in the `chat-to-print_designs` Docker volume. `docker compose down -v` deletes them for good.
+> Your designs live in the `chat-to-print_designs` Docker volume. `docker compose down -v` deletes them for good, so [back up](#backing-up) first.
 
 ## Security and privacy
 

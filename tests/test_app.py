@@ -77,6 +77,23 @@ def run(browser):
     guide = z.read(top + "START HERE.txt").decode("utf-8-sig"); assert "Asked for: Make it longer" in guide and "Size: 80.00 x 40.00 x 10.00 mm" in guide, guide
     page.click("#cad [data-close]")
 
+    # A piece in mid-air: Claude is told, and so is the person, on the page and before slicing.
+    here = page.url; page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible()
+    page.fill("#text", "A box with the lid hovering over it"); page.click("#send"); expect(page.locator(".claude").last).to_have_text("The lid is still in the air.", timeout=60000)
+    expect(page.locator("#floating")).to_contain_text("A piece floats in mid-air"); page.click("#slice"); expect(page.locator("#advice")).to_contain_text("A piece floats", timeout=20000); page.click("#slicer [data-close]")
+    page.screenshot(path=SHOTS / "floating.png")
+
+    # Back up, delete a design, and restore it. The one that's still here isn't touched, and nothing secret is in the file.
+    page.click("#open-designs"); name, pack = save("#backups a"); assert re.fullmatch(r"chat-to-print-backup-[\d-]+\.zip", name), name
+    z = zipfile.ZipFile(io.BytesIO(pack)); assert not z.testzip() and all(n.startswith("designs/") for n in z.namelist()) and not [n for n in z.namelist() if "/slices/" in n], z.namelist()
+    everything = b"".join(z.read(n) for n in z.namelist()); assert b"not-a-real-key" not in everything and b"test-password" not in everything
+    page.once("dialog", lambda d: d.accept()); page.click("#design-list li:has-text('Two-hole plate') button:has-text('Delete')"); expect(page.locator("#design-list li")).to_have_count(1)
+    give = lambda data: page.set_input_files("#backup", {"name": "backup.zip", "mimeType": "application/zip", "buffer": data})
+    give(b"junk"); expect(page.locator("#backup-note")).to_have_text("That file can't be read as a backup.")
+    give(pack); expect(page.locator("#backup-note")).to_have_text("Restored 1 design. 1 design already here was left alone.", timeout=20000); page.screenshot(path=SHOTS / "backup.png")
+    page.click("#design-list li:has-text('Two-hole plate') .open"); expect(page.locator("#versions button")).to_have_count(2); expect(page.locator("#size")).to_have_text("80.0 × 40.0 × 10.0 mm"); expect(page.locator("#floating")).to_be_hidden()
+    assert page.url == here
+
     # Stop a script that never ends, then carry on. A photo and an STL can be attached.
     page.fill("#text", "Do this slowly"); page.click("#send"); expect(page.locator("#status-text")).to_have_text("Building the model", timeout=20000)
     page.click("#stop"); expect(page.locator("#log .error")).to_have_text("Stopped."); expect(page.locator("#status")).to_be_hidden()

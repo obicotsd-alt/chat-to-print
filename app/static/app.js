@@ -179,7 +179,7 @@ function drawVersions() {
   }));
   $("#versions [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); $("#slice").disabled = !shown;
 }
-function clearView() { shown = 0; $("#empty").hidden = false; $("#tools").hidden = $("#panel").hidden = $("#info").hidden = true; picks = []; viewer.reset(); drawVersions(); }
+function clearView() { shown = 0; $("#empty").hidden = false; $("#tools").hidden = $("#panel").hidden = $("#info").hidden = $("#floating").hidden = true; picks = []; viewer.reset(); drawVersions(); }
 async function show(n) {
   const keep = shown > 0, id = design.id, turn = ++loading; shown = n; drawVersions();
   let data; try { data = readModel(await api(`designs/${id}/v/${n}/view.json`, { text: true })); }
@@ -189,6 +189,7 @@ async function show(n) {
   $("#empty").hidden = true; $("#info").hidden = false; $("#tools").hidden = !!viewer.flat; $("#panel").hidden = !viewer.measuring; picks = [];
   viewer.show(data, keep && !!viewer.solid, `/api/designs/${id}/v/${n}/preview.png`); drawPicks();
   const s = data.stats; $("#size").textContent = `${s.size.map(v => v.toFixed(1)).join(" × ")} mm${s.fits_bed ? "" : ", too big for the printer"}${s.watertight ? "" : ", has gaps in its surface"}`;
+  const up = s.floating?.length || 0; $("#floating").hidden = !up; $("#floating").textContent = floats(up);
 }
 document.querySelectorAll("[data-view]").forEach(b => { b.onclick = () => viewer.fit(b.dataset.view.split(",").map(Number)); });
 
@@ -207,8 +208,10 @@ function drawPicks() {
 }
 addEventListener("keydown", e => { if (e.key === "Escape" && picks.length && !document.querySelector("dialog[open]")) { picks = []; drawPicks(); } });
 
+const floats = n => n ? `${n === 1 ? "A piece floats" : `${n} pieces float`} in mid-air, so this won't print properly. Ask in the chat to put ${n === 1 ? "it" : "them"} on the bed.` : "";
+
 // ---- Designs
-$("#open-designs").onclick = async () => {
+async function listDesigns() {
   const list = await api("designs");
   $("#design-list").replaceChildren(...list.map(d => {
     const li = el("li"), b = el("button", "open", d.name), x = el("button", "", "Delete"); b.append(el("small", "", `${d.versions} version${d.versions === 1 ? "" : "s"}, ${new Date(d.updated * 1000).toLocaleDateString()}`));
@@ -220,9 +223,17 @@ $("#open-designs").onclick = async () => {
     };
     li.append(b, x); return li;
   }));
-  $("#designs").showModal();
-};
+}
+$("#open-designs").onclick = async () => { $("#backup-note").textContent = ""; await listDesigns(); $("#designs").showModal(); };
 $("#new").onclick = async () => { const d = await post("designs", {}); $("#designs").close(); open(d.id); $("#text").focus(); };
+$("#backup").onchange = async e => {
+  const file = e.target.files[0], note = $("#backup-note"); if (!file) return; e.target.value = ""; e.target.disabled = true; note.className = ""; note.textContent = "Restoring…";
+  try {
+    const r = await api("restore", { method: "POST", body: file }), n = k => `${k} design${k === 1 ? "" : "s"}`;
+    await listDesigns(); note.textContent = `${r.added ? `Restored ${n(r.added)}.` : "Nothing to restore."}${r.kept ? ` ${n(r.kept)} already here ${r.kept === 1 ? "was" : "were"} left alone.` : ""}`;
+  } catch (err) { note.className = "error"; note.textContent = err.message; }
+  e.target.disabled = false;
+};
 document.querySelectorAll("[data-close]").forEach(b => { b.onclick = () => b.closest("dialog").close(); });
 
 // ---- Take a version to a CAD program, and bring it back
@@ -251,7 +262,7 @@ $("#slice").onclick = async () => {
       options = await api("options");
       for (const [k, list] of [["filament", options.filament], ["process", options.process], ["plate", options.plates]]) $(`#slice-form [name=${k}]`).replaceChildren(...list.map(n => { const o = new Option(n.replace(/ @.*/, ""), n); o.selected = n === options.default[k]; return o; }));
     }
-    $("#advice").textContent = s.steep_overhang_mm2 > 20 ? "This model has steep overhangs. Unless they are short bridges, add supports." : "";
+    $("#advice").textContent = s.floating?.length ? floats(s.floating.length) : s.steep_overhang_mm2 > 20 ? "This model has steep overhangs. Unless they are short bridges, add supports." : "";
   } catch (err) { $("#advice").textContent = err.message; }
 };
 $("#slice-form").onchange = () => $("#sliced").replaceChildren();

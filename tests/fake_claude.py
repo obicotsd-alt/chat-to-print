@@ -10,6 +10,7 @@ with BuildPart() as p:
     with Locations((15, 0, 0), (-15, 0, 0)): Hole(HOLE / 2)
 result = p
 """
+LID = "from build123d import *\nresult = [Pos(0, 0, 15) * Box(40, 30, 30), Pos(0, 0, 41) * Box(40, 30, 2)]\n"
 seen = []
 
 
@@ -20,6 +21,8 @@ def plan(messages):
     if last[0]["type"] == "tool_result":
         if last[0].get("is_error"):
             return [("tool", "edit_model", {"summary": "Mounting plate", "edits": [{"old": "Hole(HOLE / 0)", "new": "Hole(HOLE / 2)"}]})]
+        if "PROBLEM: 1 separate piece starts in mid-air, 40.0 mm above the bed" in str(last[0]["content"]):
+            return [("text", "The lid is still in the air.")]
         assert any(b["type"] == "image" for b in (*last[0]["content"], *last)), "no picture of the model"
         if "models" in str(last[0]["content"]) or "slot" in str(messages[-3]["content"][-1].get("text")):
             return [("text", "The slot is in.")]
@@ -30,6 +33,8 @@ def plan(messages):
         return [("text", "I remember." if "Mounting plate" in everything and "Make it longer" in everything else "I forgot.")]
     if "longer" in said:
         return [("text", "Making it longer."), ("tool", "edit_model", {"summary": "Longer, 80 mm", "version": 1, "edits": [{"old": "= 60,", "new": "= 80,"}]})]
+    if "hovering" in said:
+        return [("tool", "build_model", {"object": "Box with lid", "summary": "Box, lid above it", "code": LID})]
     if "slowly" in said:
         return [("tool", "build_model", {"summary": "Never ends", "code": "while True: pass"})]
     if "slot" in said:

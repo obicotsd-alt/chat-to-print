@@ -53,6 +53,19 @@ jobs:
           d = Design.get(list(want)[0]); d.state["named"] = "person"; d.call_it("Vase"); assert d.state["name"] == "Basic coffee mug"
           print("names are right")
           PY
+      - name: Floating pieces and other printers
+        run: |
+          docker compose --project-directory . exec -T worker python3 - < tests/test_worker.py
+          docker compose --project-directory . exec -T -e DATA_DIR=/tmp/printer app python - <<'PY'
+          import asyncio
+          import agent
+          async def small(path):
+              return {"printer": {"name": "Bambu Lab A1 mini", "space": [180, 180, 180], "nozzle": .6, "layer": .3, "material": "PETG"}}
+          asyncio.run(agent.learn_printer()); assert "Bambu Lab P1S with a 0.4 mm nozzle and" in agent.SYSTEM, agent.SYSTEM[3000:]
+          agent.worker = small; asyncio.run(agent.learn_printer())
+          assert "a Bambu Lab A1 mini with a 0.6 mm nozzle and a 180 mm cube of space, usually with PETG at 0.3 mm layers." in agent.SYSTEM and "Walls at least 1.8 mm," in agent.SYSTEM and "P1S" not in agent.SYSTEM
+          print("Claude knows the printer")
+          PY
       - name: Every model format opens, while the browser installs
         run: |
           docker compose --project-directory . exec -T worker python3 - < tests/test_models.py & models=$!

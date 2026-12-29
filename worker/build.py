@@ -8,6 +8,8 @@ import json, os, sys, traceback, unicodedata
 import numpy as np
 
 TOL, ANG = 0.05, 0.2
+SPACE = [float(v) for v in (os.environ.get("PRINT_SPACE") or "256,256,256").split(",")]
+NEAR = .6   # mm: pieces this close count as touching, so that hinges and chains printed in place pass
 r = lambda v, n=4: round(float(v), n)
 xyz = lambda v: [r(v.X), r(v.Y), r(v.Z)]
 arr = lambda v: [r(x) for x in v]
@@ -103,6 +105,34 @@ def from_mesh(m):
     return m.triangles.reshape(-1, 3).round(4).tolist(), label.tolist(), faces, edges
 
 
+def fits(size):
+    x, y, z = size; a, b, up = SPACE
+    return bool(z <= up and (x <= a and y <= b or x <= b and y <= a))
+
+
+def floating(m):
+    """How high above the bed each piece starts that touches neither the bed nor anything standing on it."""
+    if m.body_count < 2:
+        return []
+    from manifold3d import Manifold, Mesh
+    # A hollow inside a part is a surface of its own, facing inward. It isn't a piece.
+    pieces = [p for p in m.split(only_watertight=False) if len(p.faces) > 3 and not (p.is_watertight and p.volume <= 0)]
+    if len(pieces) > 300:
+        return []
+    solids = [Manifold(Mesh(np.asarray(p.vertices, np.float32), np.asarray(p.faces, np.uint32))) for p in pieces]
+
+    def touch(i, j):
+        (a0, a1), (b0, b1) = pieces[i].bounds, pieces[j].bounds
+        if (a0 - NEAR > b1).any() or (b0 - NEAR > a1).any():
+            return False
+        # A piece with gaps in its surface can't be measured, so its box decides.
+        return True if solids[i].is_empty() or solids[j].is_empty() else solids[i].min_gap(solids[j], NEAR * 2) <= NEAR
+    held = [i for i, p in enumerate(pieces) if p.bounds[0][2] < NEAR]; loose = set(range(len(pieces))) - set(held)
+    while held and loose:
+        i = held.pop(); found = {j for j in loose if touch(i, j)}; loose -= found; held += found
+    return sorted(r(pieces[i].bounds[0][2], 1) for i in loose)
+
+
 def view(m, right, up, size):
     from PIL import Image
     right, up = np.array(right, float), np.array(up, float)
@@ -181,7 +211,7 @@ def main(work, script_only):
     n = mesh.face_normals; z = mesh.triangles[:, :, 2].max(1)
     down = n[:, 2] < -np.cos(np.radians(45)) - 1e-3; base = down & (z < .05)
     stats = {"kind": kind, "size": arr(mesh.extents), "volume_cm3": r(mesh.volume / 1000, 2), "watertight": bool(mesh.is_watertight),
-             "bodies": int(mesh.body_count), "fits_bed": bool((mesh.extents <= 256).all()),
+             "bodies": int(mesh.body_count), "fits_bed": fits(mesh.extents), "floating": floating(mesh),
              "bed_contact_mm2": r(mesh.area_faces[base].sum(), 1), "steep_overhang_mm2": r(mesh.area_faces[down & ~base].sum(), 1)}
     json.dump({"stats": stats, "positions": [c for p in pos for c in p], "triFace": tri_face, "faces": faces, "edges": edges},
               open("view.json", "w"), separators=(",", ":"), allow_nan=False)
