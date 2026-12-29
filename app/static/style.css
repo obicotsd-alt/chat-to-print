@@ -144,6 +144,14 @@ dialog::backdrop { background: #0a0e1688; }
 #design-list .open > :not(img, i) { padding: 0 12px; }
 #design-list li > button:last-child { position: absolute; right: 6px; bottom: 6px; min-height: 34px; padding: 0 8px; border: 0; background: none; color: var(--soft); font-size: 13px; }
 #design-list li > button:last-child:hover { color: var(--bad); }
+#design-list .room { position: absolute; left: 0; bottom: 14px; margin: 0; }
+#design-list li.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.pick { position: absolute; top: 0; left: 0; width: 44px; height: 44px; display: grid; place-content: center; cursor: pointer; }
+.pick input { width: 22px; height: 22px; margin: 0; accent-color: #1f5fc4; cursor: pointer; }
+#chosen { position: sticky; top: -22px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; padding: 8px 8px 8px 14px; border: 1px solid var(--blue); border-radius: 12px; background: var(--panel); }
+#chosen strong { flex: 1 1 150px; font-variant-numeric: tabular-nums; }
+#delete-chosen { border-color: var(--bad); color: var(--bad); }
+.choosing #design-list li > button:last-child { visibility: hidden; }
 #settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 14px; }
 #settings > section { display: grid; align-content: start; gap: 10px; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 #settings h3 { margin: 0; font-size: 16px; }
@@ -229,5 +237,7 @@ dialog::backdrop { background: #0a0e1688; }
   [data-page=home] #title { order: 0; flex: 1 1 auto; }
   #mood { width: 18px; height: 18px; }
   header h1 { font-size: 15px; }
+  #chosen strong { flex-basis: 100%; }
+  #chosen button { flex: 1; }
   #cost { display: none; }
 }

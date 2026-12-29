@@ -79,6 +79,11 @@ def forget(d):
         shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
 
 
+def room(id):
+    p = store.ROOT / "designs" / id / "plan.json"
+    return sum(store.room(f) for f in chats(json.loads(p.read_text())["session"])) if p.exists() else 0
+
+
 def mark(d):
     """Where this design's chat with Claude Code is now, so that an edited message can go back to it."""
     p = d.dir / "plan.json"; s = json.loads(p.read_text())["session"] if p.exists() else None

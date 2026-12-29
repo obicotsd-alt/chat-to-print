@@ -37,6 +37,16 @@ def likely_name(message):
     name = " ".join(words)[:60]; return name[0].upper() + name[1:]
 
 
+def room(path):
+    """How many bytes a file, or everything in a folder, takes up. Files can come and go meanwhile."""
+    try:
+        if not path.is_dir():
+            return path.stat().st_size
+        return sum(room(p) for p in path.iterdir())
+    except FileNotFoundError:
+        return 0
+
+
 def unused(s):
     """Whether a design was opened with New design and then left as it was. Those aren't listed or backed up."""
     return not s["chat"] and not s["versions"] and s["name"] == "New design"

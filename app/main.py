@@ -11,7 +11,7 @@ from starlette.background import BackgroundTask
 from pillow_heif import register_heif_opener
 
 import agent, ai, backup, cad, local, plan, printers
-from store import ROOT, Design, likely_name, secret
+from store import ROOT, Design, likely_name, room, secret
 
 register_heif_opener()
 Design.name_older()
@@ -123,7 +123,8 @@ async def save_local(request: Request):
 
 @app.get("/api/designs")
 def designs():
-    return Design.list()
+    """Every design, with the room it takes: all of its files, and Claude Code's record of its chat, which goes with it."""
+    return [d | {"bytes": room(ROOT / "designs" / d["id"]) + plan.room(d["id"])} for d in Design.list()]
 
 
 @app.post("/api/designs")

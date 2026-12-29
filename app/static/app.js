@@ -40,7 +40,7 @@ async function route(list) {
 addEventListener("popstate", () => { if (!$("#app").hidden) route(); });
 function page(name) { for (const d of document.querySelectorAll("dialog[open]")) d.close(); $("#app").dataset.page = name; $("#home").hidden = name !== "home"; $("main").hidden = name === "home"; }
 async function home() {
-  feed?.close(); feed = design = null; shown = 0; rewriting = null; if (location.hash) history.pushState(null, "", location.pathname);
+  feed?.close(); feed = design = null; shown = 0; rewriting = null; chosen.clear(); $("#delete-note").hidden = true; if (location.hash) history.pushState(null, "", location.pathname);
   $("#name").textContent = document.title = "Chat to Print"; $("#cost").textContent = $("#cost").title = $("#backup-note").textContent = ""; page("home"); await refreshHome();
 }
 async function refreshHome() {
@@ -294,20 +294,37 @@ addEventListener("keydown", e => { if (e.key === "Escape" && picks.length && !do
 const floats = n => n ? `${n === 1 ? "A piece floats" : `${n} pieces float`} in mid-air, so this won't print properly. Ask in the chat to put ${n === 1 ? "it" : "them"} on the bed.` : "";
 
 // ---- Designs
+const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
+let saved = [], chosen = new Set();   // what the home page lists, and the ids of the ticked ones
 async function listDesigns() {
-  const list = (await api("designs")).filter(d => !d.empty); $("#no-designs").hidden = !!list.length; $("#no-designs").textContent = "Nothing here yet. Press New design, then describe a part in your own words.";
-  $("#design-list").replaceChildren(...list.map(d => {
-    const li = el("li"), b = el("button", "open"), x = el("button", "", "Delete"); b.append(el("span", "", d.name), el("small", "", `${d.versions} version${d.versions === 1 ? "" : "s"}, ${new Date(d.updated * 1000).toLocaleDateString()}`));
+  saved = (await api("designs")).filter(d => !d.empty); chosen = new Set(saved.map(d => d.id).filter(id => chosen.has(id)));
+  $("#no-designs").hidden = !!saved.length; $("#no-designs").textContent = "Nothing here yet. Press New design, then describe a part in your own words.";
+  $("#design-list").replaceChildren(...saved.map(d => {
+    const li = el("li"), b = el("button", "open"), x = el("button", "", "Delete"), pick = el("label", "pick"), tick = el("input");
+    b.append(el("span", "", d.name), el("small", "", `${d.versions} version${d.versions === 1 ? "" : "s"}, ${new Date(d.updated * 1000).toLocaleDateString()}`), el("small", "room", size(d.bytes)));
     if (d.versions) { const i = el("img"); i.src = `/api/designs/${d.id}/v/${d.versions}/thumb.png`; i.alt = ""; i.loading = "lazy"; b.prepend(i); } else b.prepend(el("i"));
-    b.onclick = () => open(d.id);
-    x.onclick = async () => {
-      if (!confirm(`Delete "${d.name}" and all its versions? This can't be undone.`)) return;
-      try { await api(`designs/${d.id}`, { method: "DELETE" }); } catch (err) { alert(err.message); return; }
-      li.remove(); $("#no-designs").hidden = !!$("#design-list").children.length;
-    };
-    li.append(b, x); return li;
+    tick.type = "checkbox"; tick.value = d.id; tick.setAttribute("aria-label", `Select ${d.name}`); tick.onchange = () => { chosen[tick.checked ? "add" : "delete"](d.id); drawChosen(); }; pick.append(tick);
+    b.onclick = () => { if (chosen.size) tick.click(); else open(d.id); };   // once some are ticked, a tap anywhere on a card ticks it
+    x.onclick = () => remove([d]);
+    li.append(b, pick, x); return li;
   }));
+  drawChosen();
 }
+function drawChosen() {
+  const them = saved.filter(d => chosen.has(d.id)); $("#chosen").hidden = !them.length; $("#home").classList.toggle("choosing", !!them.length);
+  $("#chosen-text").textContent = `${them.length} selected, ${size(them.reduce((s, d) => s + d.bytes, 0))}`; $("#choose-all").disabled = them.length === saved.length;
+  for (const t of document.querySelectorAll("#design-list .pick input")) { t.checked = chosen.has(t.value); t.closest("li").classList.toggle("on", t.checked); }
+}
+async function remove(them) {
+  const names = them.slice(0, 8).map(d => `\u2022 ${d.name}`).join("\n") + (them.length > 8 ? `\nand ${them.length - 8} more` : ""), total = size(them.reduce((s, d) => s + d.bytes, 0)), note = $("#delete-note"), kept = [];
+  if (!confirm(them.length === 1 ? `Delete "${them[0].name}" and all its versions (${total})? This can't be undone.` : `Delete these ${them.length} designs and all their versions (${total})? This can't be undone.\n\n${names}`)) return;
+  note.hidden = true; $("#delete-chosen").disabled = true;
+  for (const d of them) { try { await api(`designs/${d.id}`, { method: "DELETE" }); chosen.delete(d.id); } catch (err) { kept.push(`"${d.name}" wasn't deleted: ${err.message}`); } }
+  $("#delete-chosen").disabled = false; note.textContent = kept.join(" "); note.hidden = !kept.length; await listDesigns().catch(() => {});
+}
+$("#choose-all").onclick = () => { chosen = new Set(saved.map(d => d.id)); drawChosen(); };
+$("#choose-none").onclick = () => { chosen.clear(); drawChosen(); };
+$("#delete-chosen").onclick = () => remove(saved.filter(d => chosen.has(d.id)));
 $("#open-designs").onclick = home; $("#open-local").onclick = localSettings;
 $("#new").onclick = async () => { const d = await post("designs", {}); open(d.id); $("#text").focus(); };
 $("#backup").onchange = async e => {
