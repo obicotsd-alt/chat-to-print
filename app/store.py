@@ -37,6 +37,11 @@ def likely_name(message):
     name = " ".join(words)[:60]; return name[0].upper() + name[1:]
 
 
+def unused(s):
+    """Whether a design was opened with New design and then left as it was. Those aren't listed or backed up."""
+    return not s["chat"] and not s["versions"] and s["name"] == "New design"
+
+
 class Design:
     open_ones = {}
 
@@ -50,6 +55,12 @@ class Design:
 
     @classmethod
     def create(cls):
+        """A new design, or one that was opened before and never used."""
+        for s in cls.list():
+            if s["empty"]:
+                d = cls.get(s["id"])
+                if not d.task and not d.state["chat"]:
+                    d.state.pop("sculpt", None); d.save(); return d
         id = secrets.token_hex(6); d = ROOT / "designs" / id
         for sub in ("inputs", "photos", "slices"):
             (d / sub).mkdir(parents=True)
@@ -62,7 +73,7 @@ class Design:
         out = []
         for p in (ROOT / "designs").glob("*/state.json"):
             s = json.loads(p.read_text())
-            out.append({k: s[k] for k in ("id", "name", "updated")} | {"versions": len(s["versions"])})
+            out.append({k: s[k] for k in ("id", "name", "updated")} | {"versions": len(s["versions"]), "empty": unused(s)})
         return sorted(out, key=lambda s: -s["updated"])
 
     @classmethod

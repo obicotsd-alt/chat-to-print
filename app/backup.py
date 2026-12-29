@@ -1,7 +1,7 @@
 """One ZIP with every design, and back again. It holds no password, token or key."""
 import json, re, secrets, shutil, zipfile, zlib
 
-from store import ROOT, Design
+from store import ROOT, Design, unused
 
 FILE = re.compile(r"designs/([a-f0-9]{12})/((?:[a-z0-9]+/)?[A-Za-z0-9_-][A-Za-z0-9._-]*)")   # nothing may land outside its design's folder
 LEFT_OUT = ("slices", "plan.json")   # slices can be made again; Claude Code's own record of a chat isn't in here, so neither is the pointer to it
@@ -30,6 +30,8 @@ def pack():
     pipe = Pipe()
     with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
         for d in sorted((ROOT / "designs").iterdir()):
+            if (d / "state.json").exists() and unused(json.loads((d / "state.json").read_text())):
+                continue
             # state.json goes first: every version it lists is complete on disk by then, even if work goes on meanwhile.
             for f in sorted((f for f in d.rglob("*") if f.is_file()), key=lambda f: (f.name != "state.json", f)):
                 name = f.relative_to(ROOT).as_posix()

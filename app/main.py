@@ -81,6 +81,11 @@ def ai_changed():
     return ai.public()
 
 
+@app.get("/api/ai")
+def current_ai():
+    return ai.public()
+
+
 @app.post("/api/ai")
 async def choose_ai(request: Request):
     use = (await request.json()).get("use")

@@ -20,7 +20,7 @@ def run(browser):
     page.goto(URL); page.fill("#password", "test-password"); page.click("#login button"); expect(page.locator("#app")).to_be_visible()
 
     # A design from the API days carries on, and Claude is told what was said before.
-    page.click("#open-designs"); page.click("#design-list li:has-text('Two-hole plate'):has-text('2 versions') .open"); expect(page.locator("#versions button")).to_have_count(2)
+    page.click("#design-list li:has-text('Two-hole plate'):has-text('2 versions') .open"); expect(page.locator("#versions button")).to_have_count(2)
     say("Do you remember this?"); expect(page.locator(".claude").last).to_have_text("I remember.", timeout=30000); idle()
 
     # A new design: the failed script is fixed, then changed in a second message, which continues the same chat.

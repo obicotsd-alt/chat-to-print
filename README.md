@@ -162,7 +162,7 @@ Small models struggle most. If a part doesn't come out right, switch to Claude.
 
 The first time you sign in, tick the Bambu Lab printers you have. Bambu's stock profiles are included. You can add your own, or turn the stock ones off and use only yours.
 
-To change this later, open **Designs > Printers and profiles**. It applies to everyone using the site.
+To change this later, open **Home** and press **Change printers and profiles**. It applies to everyone using the site.
 
 <details>
 <summary><b>Use your own profiles</b></summary>
@@ -211,7 +211,7 @@ When you're done, export your part (STEP is best), press **Download & edit** aga
 
 ## Backing up
 
-Open **Designs** and press **Back up all** to get one ZIP with every design, photo and chat, and no passwords or keys. **Restore a backup**, in the same place, adds the designs that are missing and leaves the others alone.
+Open **Home** and press **Back up all** to get one ZIP with every design, photo and chat, and no passwords or keys. **Restore a backup**, in the same place, adds the designs that are missing and leaves the others alone.
 
 ## If something goes wrong
 

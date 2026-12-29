@@ -43,7 +43,8 @@ def run(browser):
     expect(page.locator("#printer-list > li")).to_have_count(16); expect(row("P1S").locator("input >> nth=0")).to_be_checked(); expect(page.locator("#printer-list > li > label > input:checked")).to_have_count(1); expect(page.locator("#use-row")).to_be_hidden()
     row("A1 mini").locator("> label input").check(); row("A1 mini").get_by_label("Use Bambu's stock profiles").uncheck(); expect(row("A1 mini").locator(".error")).to_contain_text("there's no process or filament profile for this printer yet")
     expect(page.locator("#use")).to_have_value("Bambu Lab P1S 0.4 nozzle"); page.screenshot(path=SHOTS / "printers.png"); page.click("#save-printers"); expect(page.locator("#printers")).to_be_hidden()
-    page.reload(); expect(page.locator("#versions")).to_be_attached(); page.wait_for_timeout(1000); expect(page.locator("#printers")).to_be_hidden()
+    page.reload(); expect(page.locator("#home")).to_be_visible(); page.wait_for_timeout(1000); expect(page.locator("#printers")).to_be_hidden()
+    expect(page.locator("#my-printers")).to_contain_text("P1S"); expect(page.locator("#no-designs")).to_be_visible(); page.click("#new"); expect(page.locator("#empty")).to_be_visible()
 
     # The first script fails, Claude sees the error and fixes it, and only the good one becomes a version.
     page.fill("#text", "A plate with two holes, 30 mm apart"); mood = page.locator("#mood"); expect(mood).to_have_attribute("data-mood", "done")
@@ -145,6 +146,13 @@ def run(browser):
     rewrite(page, "longer", "Tell me what was said"); expect(page.locator(".claude").last).to_have_text("You said: A plate with two holes / Tell me what was said", timeout=30000); expect(page.locator("#versions button")).to_have_count(2)
     page.reload(); expect(page.locator(".mine")).to_have_count(2, timeout=20000)
     page.once("dialog", lambda d: d.accept()); page.click("#open-designs"); page.click("#design-list li >> nth=0 >> text=Delete"); expect(page.locator("#design-list li")).to_have_count(2); page.locator("#design-list li:has-text('Box with lid') .open").click(); expect(page.locator("#floating")).to_be_visible()
+
+    # The plain address is the home page, a design has its own, and the browser's Back button works between them.
+    own = page.url; page.goto(URL); expect(page.locator("#home")).to_be_visible(); expect(page.locator("#design-list li")).to_have_count(2); expect(page.locator("#my-ai")).to_contain_text("Claude API"); expect(page.locator("#slice")).to_be_hidden()
+    page.wait_for_function("() => [...document.querySelectorAll('#design-list img')].every(i => i.complete && i.naturalWidth)"); page.screenshot(path=SHOTS / "home.png")
+    page.click("#new"); expect(page.locator("#empty")).to_be_visible(); page.go_back(); expect(page.locator("#home")).to_be_visible(); expect(page.locator("#design-list li")).to_have_count(2)   # an unused design isn't listed
+    page.click("#design-list li:has-text('Box with lid') .open"); expect(page.locator("#floating")).to_be_visible(timeout=20000); assert page.url == own; page.go_back(); expect(page.locator("#home")).to_be_visible(); page.go_forward(); expect(page.locator("#floating")).to_be_visible(timeout=20000)
+    page.goto(URL + "/#000000000000"); page.reload(); expect(page.locator("#home")).to_be_visible(); page.goto(own); page.reload(); expect(page.locator("#floating")).to_be_visible(timeout=20000)
 
     # The chat can be dragged wider, keeps its width, and goes back with a double-click.
     line = page.locator("#divider"); wide = lambda: page.locator("#chat").bounding_box()["width"]; first, bar = wide(), line.bounding_box(); x, y = bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] / 2

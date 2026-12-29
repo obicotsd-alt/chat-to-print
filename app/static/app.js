@@ -3,7 +3,7 @@ import { compare, describe, readModel } from "./measure.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-let design = null, feed = null, viewer = null, shown = 0, picks = [], files = [], live = null, loading = 0;
+let ai = {}, design = null, feed = null, viewer = null, shown = 0, picks = [], files = [], live = null, loading = 0;
 
 async function api(path, options) {
   const r = await fetch(`/api/${path}`, options);
@@ -26,14 +26,36 @@ async function start() {
   const list = await api("designs").catch(() => null); if (!list) return;
   $("#login").hidden = true; $("#app").hidden = false;
   startViewer();
-  const id = location.hash.slice(1);
-  open(list.some(d => d.id === id) ? id : list[0]?.id ?? (await post("designs", {})).id);
+  await route(list);
   openPrinters(true);   // only if nobody has chosen any yet
 }
 
+// ---- The address says what is on the page: /#id is a design, and without one it's the home page
+async function route(list) {
+  const id = location.hash.slice(1); if (id && id === design?.id) return;
+  if (!id) return home();
+  list ??= await api("designs").catch(() => null); if (!list || location.hash.slice(1) !== id) return;
+  if (list.some(d => d.id === id)) open(id); else home();
+}
+addEventListener("popstate", () => { if (!$("#app").hidden) route(); });
+function page(name) { for (const d of document.querySelectorAll("dialog[open]")) d.close(); $("#app").dataset.page = name; $("#home").hidden = name !== "home"; $("main").hidden = name === "home"; }
+async function home() {
+  feed?.close(); feed = design = null; shown = 0; rewriting = null; if (location.hash) history.pushState(null, "", location.pathname);
+  $("#name").textContent = document.title = "Chat to Print"; $("#cost").textContent = $("#cost").title = $("#backup-note").textContent = ""; page("home"); await refreshHome();
+}
+async function refreshHome() {
+  try { const [, a, p] = await Promise.all([listDesigns(), api("ai"), api("printers").catch(() => null)]); if (design) return; ai = a; drawAi(); drawSettings(p); }
+  catch (err) { if ($("#login").hidden) { $("#no-designs").hidden = false; $("#no-designs").textContent = `Your designs couldn't be loaded: ${err.message}`; } }
+}
+function drawSettings(p) {
+  const all = p?.chosen.map(c => readable(c.name)) ?? []; $("#my-printers").textContent = !p ? "" : all.length ? all.join(", ") : "None chosen yet.";
+  $("#my-ai").textContent = { plan: "Using your Claude plan.", api: "Using the Claude API, paid by use.", local: `Using ${ai.local?.model} on your network.` }[ai.use] ?? "None chosen yet."; $("#my-ai").append(" Switch at the top of the page."); $("#open-local").textContent = ai.local ? "Local AI settings" : "Set up a local AI";
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden && !$("#home").hidden) refreshHome(); });
+
 // ---- A design and its live feed
 function open(id) {
-  feed?.close(); design = null; shown = 0; files = []; history.replaceState(null, "", `#${id}`); drawChips(); $("#log").replaceChildren();
+  feed?.close(); design = null; shown = 0; files = []; picks = []; if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`); page("design"); $("#name").textContent = ""; busy(false); drawChips(); $("#log").replaceChildren();
   feed = new EventSource(`/api/designs/${id}/events`);
   feed.onmessage = e => handle(JSON.parse(e.data));
   feed.onerror = () => { api("designs").catch(() => {}); };   // shows the sign-in page if that's why
@@ -41,7 +63,7 @@ function open(id) {
 
 function handle(m) {
   if (m.type === "state") {
-    const same = design?.id === m.id; design = m; live = null; $("#name").textContent = m.name; $("#sculpt").checked = m.sculpt; cost(); drawAi(); drawVersions();
+    const same = design?.id === m.id; design = m; ai = m.ai; live = null; $("#name").textContent = document.title = m.name; $("#sculpt").checked = m.sculpt; cost(); drawAi(); drawVersions();
     $("#log").replaceChildren(); if (!m.chat.length) hello(); m.chat.forEach(add);
     if (rewriting) { const e = rewriting; if (same && m.chat[e.at]?.text === e.was) rewrite(e.at, $("#log").children[e.at]); else rewriting = null; }
     busy(m.busy, m.live.status); if (m.live.text) stream(m.live.text);
@@ -54,25 +76,25 @@ function handle(m) {
   else if (m.type === "status") busy(true, m.text);
   else if (m.type === "version") { design.versions.push(m.version); show(m.version.n); }
   else if (m.type === "cost") { design.cost = m.cost; cost(); }
-  else if (m.type === "ai") { design.ai = m.ai; cost(); drawAi(); }
+  else if (m.type === "ai") { ai = m.ai; cost(); drawAi(); }
   else if (m.type === "printer") { design.printer = m.printer; drawSize(); }
   else if (m.type === "plan") { design.plan = m.plan; cost(); }
   else if (m.type === "sculpt") { design.sculpt = m.on; $("#sculpt").checked = m.on; }
-  else if (m.type === "name") { design.name = m.name; $("#name").textContent = m.name; }
+  else if (m.type === "name") { design.name = m.name; $("#name").textContent = document.title = m.name; }
   else if (m.type === "done") { live?.remove(); live = null; busy(false); }
 }
 const clock = s => new Date(s * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 function cost() {
-  const c = $("#cost"), used = Object.entries(design.plan?.used ?? {});
-  if (design.ai.use === "local" || !design.ai.use) { c.textContent = c.title = ""; return; }
-  if (design.ai.use === "api") { c.textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; c.title = "Estimated cost of this design's chat with Claude"; return; }
+  if (!design) return; const c = $("#cost"), used = Object.entries(design.plan?.used ?? {});
+  if (ai.use === "local" || !ai.use) { c.textContent = c.title = ""; return; }
+  if (ai.use === "api") { c.textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; c.title = "Estimated cost of this design's chat with Claude"; return; }
   c.textContent = design.plan?.extra ? "Using paid extra usage" : used.length > 1 ? `Used: ${used.map(([k, [p]]) => `${k} ${p}%`).join(", ")}` : used.map(([k, [p]]) => `${k} limit ${p}% used`).join("");
   c.title = used.map(([k, [, t]]) => t ? `${k} limit resets ${clock(t)}` : "").filter(Boolean).join("\n") || "Messages count toward your Claude plan's limits";
 }
 
 // ---- Which AI answers
 function drawAi() {
-  const a = design.ai, s = $("#ai"), item = (value, label, off) => { const o = new Option(label, value); o.disabled = !!off; return o; };
+  const a = ai, s = $("#ai"), item = (value, label, off) => { const o = new Option(label, value); o.disabled = !!off; return o; };
   s.replaceChildren(item("plan", a.plan ? "Claude plan" : "Claude plan (add a token in .env)", !a.plan), item("api", a.api ? "Claude API (paid by use)" : "Claude API (add a key in .env)", !a.api),
     item("local", a.local ? `Local: ${a.local.model}` : "Local AI (set up…)"), ...(a.local ? [item("settings", "Local AI settings…")] : []));
   if (!a.use) { const o = item("", "Choose an AI", true); o.hidden = true; s.prepend(o); }
@@ -80,19 +102,19 @@ function drawAi() {
 }
 $("#ai").onchange = async e => {
   const use = e.target.value; drawAi();   // shows the change once the server has made it
-  if (use === "settings" || (use === "local" && !design.ai.local)) return localSettings();
-  try { design.ai = await post("ai", { use }); cost(); drawAi(); } catch (err) { add({ role: "error", text: err.message }); bottom(true); }
+  if (use === "settings" || (use === "local" && !ai.local)) return localSettings();
+  try { ai = await post("ai", { use }); cost(); drawAi(); if (!design) refreshHome(); } catch (err) { if (!design) return alert(err.message); add({ role: "error", text: err.message }); bottom(true); }
 };
 let found = [];
 function localSettings() {
-  const f = $("#local-form"), l = design.ai.local; f.reset(); f.url.value = l?.url.replace(/\/v1$/, "") ?? ""; f.key.placeholder = l?.has_key ? "Saved" : ""; $("#found").hidden = true; $("#local-error").textContent = ""; $("#local").showModal();
+  const f = $("#local-form"), l = ai.local; f.reset(); f.url.value = l?.url.replace(/\/v1$/, "") ?? ""; f.key.placeholder = l?.has_key ? "Saved" : ""; $("#found").hidden = true; $("#local-error").textContent = ""; $("#local").showModal();
   if (l) findModels();
 }
 async function findModels() {
   const f = $("#local-form"), b = $("#find"); b.disabled = true; b.textContent = "Looking…"; $("#local-error").textContent = ""; $("#found").hidden = true;
   try {
     const r = await post("ai/models", { url: f.url.value, key: f.key.value }); found = r.models; found.room = r.room;
-    f.model.replaceChildren(...found.map(m => new Option(m.loaded ? `${m.id} (loaded)` : m.id, m.id))); if (found.some(m => m.id === design.ai.local?.model)) f.model.value = design.ai.local.model;
+    f.model.replaceChildren(...found.map(m => new Option(m.loaded ? `${m.id} (loaded)` : m.id, m.id))); if (found.some(m => m.id === ai.local?.model)) f.model.value = ai.local.model;
     $("#found").hidden = false; modelNote();
   } catch (err) { $("#local-error").textContent = err.message; }
   b.disabled = false; b.textContent = "Find models";
@@ -110,7 +132,7 @@ $("#local-form").url.oninput = $("#local-form").key.oninput = () => { $("#found"
 $("#local-form").onsubmit = e => { e.preventDefault(); findModels(); };
 $("#use-local").onclick = async () => {
   const f = $("#local-form");
-  try { design.ai = await post("ai/local", { url: f.url.value, key: f.key.value, model: f.model.value }); cost(); drawAi(); $("#local").close(); } catch (err) { $("#local-error").textContent = err.message; }
+  try { ai = await post("ai/local", { url: f.url.value, key: f.key.value, model: f.model.value }); cost(); drawAi(); $("#local").close(); if (!design) refreshHome(); } catch (err) { $("#local-error").textContent = err.message; }
 };
 
 /** The icon beside the name: blue while thinking, green while drawing, a check mark when there's nothing left to do. */
@@ -273,20 +295,21 @@ const floats = n => n ? `${n === 1 ? "A piece floats" : `${n} pieces float`} in 
 
 // ---- Designs
 async function listDesigns() {
-  const list = await api("designs");
+  const list = (await api("designs")).filter(d => !d.empty); $("#no-designs").hidden = !!list.length; $("#no-designs").textContent = "Nothing here yet. Press New design, then describe a part in your own words.";
   $("#design-list").replaceChildren(...list.map(d => {
-    const li = el("li"), b = el("button", "open", d.name), x = el("button", "", "Delete"); b.append(el("small", "", `${d.versions} version${d.versions === 1 ? "" : "s"}, ${new Date(d.updated * 1000).toLocaleDateString()}`));
-    b.onclick = () => { $("#designs").close(); open(d.id); };
+    const li = el("li"), b = el("button", "open"), x = el("button", "", "Delete"); b.append(el("span", "", d.name), el("small", "", `${d.versions} version${d.versions === 1 ? "" : "s"}, ${new Date(d.updated * 1000).toLocaleDateString()}`));
+    if (d.versions) { const i = el("img"); i.src = `/api/designs/${d.id}/v/${d.versions}/thumb.png`; i.alt = ""; i.loading = "lazy"; b.prepend(i); } else b.prepend(el("i"));
+    b.onclick = () => open(d.id);
     x.onclick = async () => {
       if (!confirm(`Delete "${d.name}" and all its versions? This can't be undone.`)) return;
       try { await api(`designs/${d.id}`, { method: "DELETE" }); } catch (err) { alert(err.message); return; }
-      li.remove(); if (design?.id === d.id) { history.replaceState(null, "", "#"); start(); }
+      li.remove(); $("#no-designs").hidden = !!$("#design-list").children.length;
     };
     li.append(b, x); return li;
   }));
 }
-$("#open-designs").onclick = async () => { $("#backup-note").textContent = ""; await listDesigns(); $("#designs").showModal(); };
-$("#new").onclick = async () => { const d = await post("designs", {}); $("#designs").close(); open(d.id); $("#text").focus(); };
+$("#open-designs").onclick = home; $("#open-local").onclick = localSettings;
+$("#new").onclick = async () => { const d = await post("designs", {}); open(d.id); $("#text").focus(); };
 $("#backup").onchange = async e => {
   const file = e.target.files[0], note = $("#backup-note"); if (!file) return; e.target.value = ""; e.target.disabled = true; note.className = ""; note.textContent = "Restoring…";
   try {
@@ -361,9 +384,9 @@ $("#profiles").onchange = async e => {
 };
 $("#printer-form").onsubmit = async e => {
   e.preventDefault(); $("#printer-error").textContent = "";
-  try { await post("printers", { chosen: [...ticked].map(([name, stock]) => ({ name, stock })), use: $("#use").value }); $("#printers").close(); } catch (err) { $("#printer-error").textContent = err.message; }
+  try { await post("printers", { chosen: [...ticked].map(([name, stock]) => ({ name, stock })), use: $("#use").value }); $("#printers").close(); if (!design) refreshHome(); } catch (err) { $("#printer-error").textContent = err.message; }
 };
-$("#open-printers").onclick = () => { $("#designs").close(); openPrinters(); };
+$("#open-printers").onclick = () => openPrinters();
 $("#edit-printers").onclick = () => { $("#slicer").close(); openPrinters(); };
 
 // ---- Slice and print

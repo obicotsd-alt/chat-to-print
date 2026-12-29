@@ -18,7 +18,7 @@ def run(browser):
     idle = lambda: expect(page.locator("#status")).to_be_hidden(timeout=60000)
     said = lambda t: (expect(page.locator(".claude").last).to_have_text(t, timeout=30000), idle())
     page.goto(URL); page.fill("#password", "test-password"); page.click("#login button"); expect(page.locator("#app")).to_be_visible()
-    page.click("#open-designs"); page.click("#new"); expect(page.locator("#empty")).to_be_visible(); expect(page.locator("#ai")).to_have_value("plan")
+    page.click("#new"); expect(page.locator("#empty")).to_be_visible(); expect(page.locator("#ai")).to_have_value("plan")
 
     # The plan, then the key: the key is used, and it is told what was said before.
     say("A plate with two holes"); expect(page.locator("#versions button")).to_have_count(1, timeout=60000); idle()
