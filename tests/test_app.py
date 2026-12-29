@@ -90,6 +90,7 @@ def run(browser):
     page.once("dialog", lambda d: d.accept()); page.click("#design-list li:has-text('Two-hole plate') button:has-text('Delete')"); expect(page.locator("#design-list li")).to_have_count(1)
     give = lambda data: page.set_input_files("#backup", {"name": "backup.zip", "mimeType": "application/zip", "buffer": data})
     give(b"junk"); expect(page.locator("#backup-note")).to_have_text("That file can't be read as a backup.")
+    page.wait_for_timeout(200); assert len(errors) == 1 and "422" in errors.pop(), errors   # the browser notes the refusal
     give(pack); expect(page.locator("#backup-note")).to_have_text("Restored 1 design. 1 design already here was left alone.", timeout=20000); page.screenshot(path=SHOTS / "backup.png")
     page.click("#design-list li:has-text('Two-hole plate') .open"); expect(page.locator("#versions button")).to_have_count(2); expect(page.locator("#size")).to_have_text("80.0 × 40.0 × 10.0 mm"); expect(page.locator("#floating")).to_be_hidden()
     assert page.url == here
