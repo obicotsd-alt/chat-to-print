@@ -47,7 +47,7 @@ def run(browser):
     x, y = page.evaluate("() => viewer.screen([100, 50, 10])"); b = page.locator("#stage").bounding_box(); assert abs(x - b["width"] / 2) < 3 and abs(y - b["height"] / 2) < 12, (x, y, b)
     page.mouse.click(b["x"] + x, b["y"] + y); expect(page.locator("#readout")).to_contain_text("Flat face"); page.click("[data-view='1,-1.4,0.9']"); page.wait_for_timeout(300); page.screenshot(path=SHOTS / "local.png"); page.click("#measure")
     say("Do you remember?"); said("I remember.")
-    rewrite(page, "Do you remember?", "Do you still remember?"); idle(); said("I remember."); asked = json.dumps(get("/local")[-1]["messages"]); assert "A small block" in asked and "still remember" in asked and "Do you remember?" not in asked, asked
+    rewrite(page, "Do you remember?", "Do you still remember?"); expect(page.locator(".mine").last).to_contain_text("still remember"); idle(); said("I remember."); asked = json.dumps(get("/local")[-1]["messages"]); assert "A small block" in asked and "still remember" in asked and "Do you remember?" not in asked, asked
     say("It is crowded"); said("There is room again.")
     say("Write a script"); expect(page.locator("#log .error").last).to_contain_text("supports tool use", timeout=20000); idle()
     assert len(get()) == n, "Claude was asked while the local AI was chosen"

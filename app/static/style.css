@@ -21,8 +21,9 @@ a { color: var(--blue); }
 
 #app { height: 100%; display: flex; flex-direction: column; }
 header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-header h1 { flex: 1; min-width: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header h1 { font-size: 17px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #mood { flex: none; width: 22px; height: 22px; }
+#titles { min-width: 0; display: grid; }
 #title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 #mood svg { display: block; width: 100%; height: 100%; fill: none; stroke: var(--good); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #mood svg > * { display: none; }
@@ -36,9 +37,15 @@ header h1 { flex: 1; min-width: 0; font-size: 17px; white-space: nowrap; overflo
 @keyframes think { 50% { opacity: .25; transform: translateY(-2px); } }
 @keyframes draw { 50% { transform: rotate(-9deg) translateX(1.5px); } }
 @media (prefers-reduced-motion: reduce) { #mood * { animation: none !important; } }
-#cost { color: var(--soft); font-size: 14px; white-space: nowrap; }
-header #ai { width: auto; max-width: 240px; text-overflow: ellipsis; }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 400px) 1fr; }
+#cost { color: var(--soft); font-size: 13px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#slice { flex: none; }
+header #ai { flex: 0 1 auto; width: auto; min-width: 90px; max-width: 240px; text-overflow: ellipsis; }
+main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(280px, var(--chat-wide, min(400px, 45%)), calc(100% - 300px)) minmax(0, 1fr); }
+/* Between the chat and the model. The line is thin, but there's plenty around it to get hold of with a finger. */
+#divider { position: relative; z-index: 3; grid-column: 2; grid-row: 1; justify-self: start; width: 24px; margin-left: -12px; display: grid; place-content: center; cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+#divider::before { content: ""; width: 6px; height: 44px; border: 1px solid var(--panel); border-radius: 4px; background: var(--soft); opacity: .7; }
+#divider:hover::before, #divider:focus-visible::before, #divider.held::before { background: var(--blue); opacity: 1; }
+#divider:focus-visible { outline: none; }
 #chat { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
 #view { position: relative; grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
@@ -173,15 +180,17 @@ dialog::backdrop { background: #0a0e1688; }
 #sliced a.button, #cad .button, #backups .button { display: grid; place-content: center; min-height: 46px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; }
 
 @media (max-width: 800px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(30%, var(--view-tall, 54%), 78%) minmax(0, 1fr); }
+  #divider { grid-column: 1; grid-row: 2; justify-self: center; align-self: start; width: 120px; height: 24px; margin: -12px 0 0; cursor: row-resize; }
+  #divider::before { width: 44px; height: 6px; }
   #view { grid-column: 1; grid-row: 1; }
   #chat { grid-column: 1; grid-row: 2; border: 0; border-top: 1px solid var(--line); }
   header { gap: 8px; padding: 6px 8px; }
-  #cost { display: none; }
   header #ai { max-width: 112px; font-size: 14px; padding: 8px 4px; }
   #tools button { padding: 0 10px; min-height: 38px; font-size: 14px; }
   /* Under the model instead of over it, with the chat giving up some room. */
   main:has(#panel:not([hidden])) { grid-template-rows: 70% 30%; }
+  main:has(#panel:not([hidden])) #divider { display: none; }
   #panel { position: static; width: auto; flex: none; height: 172px; overflow-y: auto; border-width: 1px 0 0; border-radius: 0; padding: 8px 10px; }
   #filters { position: sticky; top: -8px; background: var(--panel); }
   #info { font-size: 13px; padding: 4px 10px; }
@@ -200,4 +209,5 @@ dialog::backdrop { background: #0a0e1688; }
   #title { order: 1; flex: 1 0 100%; padding: 0 4px; }
   #mood { width: 18px; height: 18px; }
   header h1 { font-size: 15px; }
+  #cost { display: none; }
 }

@@ -66,7 +66,7 @@ function cost() {
   const c = $("#cost"), used = Object.entries(design.plan?.used ?? {});
   if (design.ai.use === "local" || !design.ai.use) { c.textContent = c.title = ""; return; }
   if (design.ai.use === "api") { c.textContent = design.cost ? `About $${design.cost.toFixed(2)}` : ""; c.title = "Estimated cost of this design's chat with Claude"; return; }
-  c.textContent = design.plan?.extra ? "Using paid extra usage" : used.length ? used.map(([k, [p]]) => `${k} limit ${p}% used`).join(", ") : "";
+  c.textContent = design.plan?.extra ? "Using paid extra usage" : used.length > 1 ? `Used: ${used.map(([k, [p]]) => `${k} ${p}%`).join(", ")}` : used.map(([k, [p]]) => `${k} limit ${p}% used`).join("");
   c.title = used.map(([k, [, t]]) => t ? `${k} limit resets ${clock(t)}` : "").filter(Boolean).join("\n") || "Messages count toward your Claude plan's limits";
 }
 
@@ -177,6 +177,23 @@ $("#file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
 addEventListener("paste", e => { if (e.clipboardData.files.length) addFiles(e.clipboardData.files); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); if (design) addFiles(e.dataTransfer.files); });
+
+// ---- The divider between the chat and the model: side by side it sets the chat's width, one above the other the model's height.
+{
+  const line = $("#divider"), stacked = matchMedia("(max-width: 800px)"), root = document.documentElement.style, names = { wide: "--chat-wide", tall: "--view-tall" };
+  const kept = () => { try { return JSON.parse(localStorage.getItem("layout")) || {}; } catch { return {}; } }, keep = l => { try { localStorage.setItem("layout", JSON.stringify(l)); } catch { /* private browsing */ } };
+  const key = () => stacked.matches ? "tall" : "wide", now = () => stacked.matches ? 100 * $("#view").offsetHeight / $("main").offsetHeight : $("#chat").offsetWidth;
+  const set = v => { const k = key(), [lo, hi] = k === "tall" ? [30, 78] : [280, $("main").offsetWidth - 300]; v = Math.min(hi, Math.max(lo, v)); root.setProperty(names[k], v + (k === "tall" ? "%" : "px")); keep({ ...kept(), [k]: v }); said(); };
+  const said = () => { line.setAttribute("aria-orientation", stacked.matches ? "horizontal" : "vertical"); line.setAttribute("aria-valuenow", Math.round(stacked.matches ? now() : 100 * now() / ($("main").offsetWidth || 1))); };
+  const { wide, tall } = kept(); if (wide > 0) root.setProperty(names.wide, `${+wide}px`); if (tall > 0) root.setProperty(names.tall, `${+tall}%`);
+  let off = 0;
+  line.onpointerdown = e => { if (e.button) return; e.preventDefault(); line.setPointerCapture(e.pointerId); line.classList.add("held"); const r = line.getBoundingClientRect(); off = stacked.matches ? e.clientY - r.top - r.height / 2 : e.clientX - r.left - r.width / 2; };
+  line.onpointermove = e => { if (!line.classList.contains("held")) return; const r = $("main").getBoundingClientRect(); set(stacked.matches ? 100 * (e.clientY - off - r.top) / r.height : e.clientX - off - r.left); };
+  line.onlostpointercapture = () => line.classList.remove("held");
+  line.ondblclick = () => { root.removeProperty(names[key()]); const l = kept(); delete l[key()]; keep(l); said(); };
+  line.onkeydown = e => { const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); set(now() + d * (stacked.matches ? 3 : 24)); } };
+  stacked.onchange = said; said();
+}
 
 // ---- The Sculpted switch. Its explanation opens on hover, and by a tap where there is no mouse.
 let switching = Promise.resolve();

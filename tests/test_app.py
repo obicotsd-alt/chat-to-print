@@ -146,6 +146,12 @@ def run(browser):
     page.reload(); expect(page.locator(".mine")).to_have_count(2, timeout=20000)
     page.once("dialog", lambda d: d.accept()); page.click("#open-designs"); page.click("#design-list li >> nth=0 >> text=Delete"); expect(page.locator("#design-list li")).to_have_count(2); page.locator("#design-list li:has-text('Box with lid') .open").click(); expect(page.locator("#floating")).to_be_visible()
 
+    # The chat can be dragged wider, keeps its width, and goes back with a double-click.
+    line = page.locator("#divider"); wide = lambda: page.locator("#chat").bounding_box()["width"]; first, bar = wide(), line.bounding_box(); x, y = bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] / 2
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x + 90, y, steps=4); page.mouse.move(x + 180, y, steps=4); page.mouse.up(); assert abs(wide() - first - 180) < 2, (first, wide())
+    page.reload(); expect(page.locator("#versions button")).to_have_count(1, timeout=20000); assert abs(wide() - first - 180) < 2, wide(); page.mouse.move(x + 180, y); page.mouse.down(); page.mouse.move(5, y); page.mouse.up(); assert 279 < wide() < 282, wide()
+    page.locator("#divider").dblclick(); assert abs(wide() - first) < 2, wide()
+
     # Back up, delete a design, and restore it. The one that's still here isn't touched, and nothing secret is in the file.
     page.click("#open-designs"); name, pack = save("#backups a"); assert re.fullmatch(r"chat-to-print-backup-[\d-]+\.zip", name), name
     z = zipfile.ZipFile(io.BytesIO(pack)); assert not z.testzip() and all(n.startswith("designs/") for n in z.namelist()) and not [n for n in z.namelist() if "/slices/" in n], z.namelist()
