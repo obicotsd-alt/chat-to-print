@@ -1,4 +1,4 @@
-"""Opens model files and changes meshes. Model scripts use it: from models import load, cut, join, to_mesh
+"""Opens model files and changes meshes. Model scripts use it: from models import load, cut, join, to_mesh, sculpt, distance
 
 Everything comes back in millimetres, centered on X and Y and standing on Z = 0, as the viewer shows it.
 """
@@ -228,3 +228,73 @@ def cut(shape, *tools):
 def join(shape, *others):
     """All shapes merged into one solid. Takes meshes and build123d shapes; gives a mesh."""
     return _combine("union", (shape, *others))
+
+
+def sculpt(shape, depth, step=.25, off=.015):
+    """shape with relief on its surface, as a mesh. depth(x, y, z) takes arrays of points on the surface and gives how far each moves outward, in mm.
+    Triangles get smaller, down to step, only where the relief bends by more than off, so fine detail stays smooth and plain areas stay light."""
+    from manifold3d import Manifold, Mesh
+    if isinstance(shape, trimesh.Trimesh):
+        m = shape.copy(); m.merge_vertices()
+    else:   # finer than usual, or the facets of round walls would show through
+        found = (getattr(shape, "part", shape)).solids(); parts = []
+        for s in found:
+            v, t = s.tessellate(.005, .05); b = trimesh.Trimesh([tuple(p) for p in v], t); b.merge_vertices(); b.fix_normals(); parts.append(b)
+        m = trimesh.util.concatenate(parts)
+    size = lambda p: np.broadcast_to(np.nan_to_num(np.asarray(depth(*p.T), float)), len(p))
+    # First evenly, so that no detail is missed and there are no slivers, then finer where the relief needs it.
+    try:
+        solid = Manifold(Mesh(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.uint32)))
+    except Exception:
+        raise ValueError("The shape has gaps in its surface, so it can't take relief. Rebuild it instead.") from None
+    even = solid.refine_to_length(max(1., (m.area / 60000) ** .5)).to_mesh(); m = trimesh.Trimesh(even.vert_properties[:, :3], even.tri_verts); m.merge_vertices()
+    v, t = np.array(m.vertices), np.array(m.faces)
+
+    def bends(a, b):
+        long = np.linalg.norm(a - b, axis=1) > step; out = np.zeros(len(a), bool); a, b = a[long], b[long]
+        if len(a):
+            da, db = size(a), size(b)
+            out[long] = np.max([np.abs(size(a + (b - a) * k) - da - (db - da) * k) for k in (.25, .5, .75)], axis=0) > off
+        return out
+
+    normal = trimesh.Trimesh(v, t, process=False).vertex_normals
+    v, t, normal = _split(v, t, normal, bends)
+    out = trimesh.Trimesh(v + normal * size(v)[:, None], t, process=False); out.merge_vertices(); return out
+
+
+def _split(v, t, normal, wanted):
+    """Halves the wanted edges until none is left. Neighbors share every new point, so no gaps open."""
+    old, waiting = 0, np.zeros(0, int)   # an edge between older points was looked at before, and is wanted only if it still waits
+    for _ in range(60):
+        e = np.sort(t[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+        e, of = np.unique(e, axis=0, return_inverse=True); of = of.reshape(-1, 3)
+        long = np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1); key = e[:, 0] * 2 ** 32 + e[:, 1]
+        want = np.isin(key, waiting); new = e[:, 1] >= old; want[new] = wanted(v[e[new, 0]], v[e[new, 1]]); old = len(v)
+        if not want.any():
+            return v, t, normal
+        # Only longest edges are cut, and a triangle that is cut at all is cut at its longest too. That turns slivers into good triangles.
+        longest = of[np.arange(len(t)), long[of].argmax(1)]; cut = np.zeros(len(e), bool); cut[longest[want[of].any(1)]] = True
+        while not cut[most := longest[cut[of].any(1)]].all():
+            cut[most] = True
+        waiting = key[want & ~cut]
+        new = np.full(len(e), -1); new[cut] = len(v) + np.arange(cut.sum()); a, b = e[cut].T
+        v = np.vstack([v, (v[a] + v[b]) / 2])
+        n = normal[a] + normal[b]; normal = np.vstack([normal, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]])
+        # Turn each triangle so that its longest edge comes first, then cut it into two, three or four.
+        k = (long[of].argmax(1)[:, None] + np.arange(3)) % 3; c = np.take_along_axis(t, k, 1); h = new[np.take_along_axis(of, k, 1)]
+        A, B, C = c.T; ab, bc, ca = h.T; whole = ab < 0; out = [c[whole]]
+        for X, Y, mid in ((B, C, bc), (C, A, ca)):   # the half on either side of the line from ab to C
+            one, two = ~whole & (mid < 0), ~whole & (mid >= 0)
+            out += [np.c_[ab, X, Y][one], np.c_[ab, X, mid][two], np.c_[ab, mid, Y][two]]
+        t = np.vstack(out)
+        if len(t) > 3_000_000:
+            raise ValueError("The relief needs too many triangles. Use a larger step, such as sculpt(shape, depth, step=0.4), or softer detail.")
+    return v, t, normal
+
+
+def distance(u, v, points, closed=False):
+    """How far each (u, v) is from the curve through points, for ridges and grooves in a relief."""
+    from scipy.spatial import cKDTree
+    p = np.asarray(points, float); p = np.vstack([p, p[:1]]) if closed else p; d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    s = np.linspace(0, d[-1], min(200_000, max(2, int(d[-1] / .02)))); line = np.c_[np.interp(s, d, p[:, 0]), np.interp(s, d, p[:, 1])]
+    return cKDTree(line).query(np.c_[np.ravel(u), np.ravel(v)], workers=2)[0].reshape(np.shape(u))

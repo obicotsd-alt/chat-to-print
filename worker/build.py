@@ -8,6 +8,7 @@ import json, os, sys, traceback, unicodedata
 import numpy as np
 
 TOL, ANG = 0.05, 0.2
+MOST = 400_000   # triangles a browser shows comfortably
 NEAR = .6   # mm: pieces this close count as touching, so that hinges and chains printed in place pass
 r = lambda v, n=4: round(float(v), n)
 xyz = lambda v: [r(v.X), r(v.Y), r(v.Z)]
@@ -91,6 +92,34 @@ def from_mesh(m):
     return m.triangles.reshape(-1, 3).round(4).tolist(), [0] * len(m.faces), [], edges
 
 
+def lighter(m):
+    """A mesh the browser can show: the triangles that add least are left out, first by a hundredth of a millimetre."""
+    from manifold3d import Manifold, Mesh
+    n = len(m.faces)
+    try:
+        solid = Manifold(Mesh(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.uint32)))
+    except Exception:   # it has gaps
+        solid = None
+    for off in (.005, .01, .02, .04):
+        if solid is None:
+            break
+        q = solid.simplify(off).to_mesh()
+        if 0 < len(q.tri_verts) <= MOST:
+            import trimesh
+            out = trimesh.Trimesh(q.vert_properties[:, :3], q.tri_verts); out.merge_vertices()
+            print(f"Simplified from {n} to {len(out.faces)} triangles. The surface moved by at most about {off} mm."); return out
+    sys.exit(f"The model has {n} triangles, and {MOST} is the most. Use a larger step or less detail.")
+
+
+def stepped(m):
+    """The usual size of the steps in relief that was sampled too coarsely, or None."""
+    sharp = m.face_adjacency_angles > np.radians(30)
+    if sharp.sum() < 4000:
+        return None
+    a, b = m.vertices[m.face_adjacency_edges[sharp]].transpose(1, 0, 2); size = float(np.median(np.linalg.norm(a - b, axis=1)))
+    return size if size > .3 else None
+
+
 def floating(m):
     """How high above the bed each piece starts that touches neither the bed nor anything standing on it."""
     if m.body_count < 2:
@@ -127,7 +156,20 @@ def view(m, right, up, size):
     img = np.full((size, size, 3), 245, np.uint8); depth = np.full((size, size), -np.inf)
     front = m.face_normals @ toward > 1e-6
     shade = .35 + .65 * np.clip(m.face_normals @ light, 0, 1)
-    for t, s in zip(p[m.faces[front]], shade[front]):
+    tri, shade = p[m.faces[front]], shade[front]
+    # Small triangles, which a finely sculpted model has by the hundred thousand, are drawn together: one pixel of each at a time.
+    lo = np.maximum(tri[:, :, :2].min(1).astype(int), 0); wide = np.minimum(tri[:, :, :2].max(1).astype(int) + 2, size) - lo; small = (wide <= 8).all(1)
+    for i, j in np.ndindex(8, 8):
+        k = np.flatnonzero(small & (wide[:, 0] > i) & (wide[:, 1] > j))
+        if not len(k):
+            continue
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = tri[k].transpose(1, 2, 0); x, y = lo[k, 0] + i, lo[k, 1] + j
+        det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); flat = abs(det) < 1e-9; det[flat] = 1
+        u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / det; v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / det
+        w = 1 - u - v; z = u * az + v * bz + w * cz
+        hit = np.flatnonzero(~flat & (u >= -.001) & (v >= -.001) & (w >= -.001) & (z > depth[y, x])); hit = hit[np.argsort(z[hit])]   # the nearest is written last
+        depth[y[hit], x[hit]] = z[hit]; img[y[hit], x[hit]] = np.array([80, 150, 215]) * shade[k[hit], None]
+    for t, s in zip(tri[~small], shade[~small]):
         (ax, ay, az), (bx, by, bz), (cx, cy, cz) = t
         det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
         if abs(det) < 1e-9:
@@ -171,7 +213,12 @@ def main(work, script_only):
     if part is None:
         sys.exit("The script must assign the finished part to a variable called `result`.")
     if isinstance(part, trimesh.Trimesh):
-        part.merge_vertices(); mesh = part; kind = "mesh"
+        part.merge_vertices(); kind = "mesh"; steps = stepped(part) if "load(" not in open("model.py").read() else None
+        if steps:
+            print(f"The fine detail is made of steps of about {steps:.1f} mm, so it looks jagged up close, which the picture is too small to show. "
+                  "Make it with `from models import sculpt, distance`: sculpt(shape, depth) puts relief on a plain shape and picks fine enough triangles. "
+                  "depth(x, y, z) takes arrays of surface points and gives mm outward, 0 where nothing belongs. distance(u, v, points) is the distance to a curve.")
+        mesh = lighter(part) if len(part.faces) > MOST else part
         mesh.apply_translation([0, 0, -mesh.bounds[0][2]]); mesh.export("model.stl")
         pos, tri_face, faces, edges = from_mesh(mesh)
     else:
@@ -187,7 +234,7 @@ def main(work, script_only):
         export_stl(part, "model.stl", tolerance=TOL, angular_tolerance=ANG); export_step(part, "model.step")
         pos, tri_face, faces, edges = from_brep(part)
         mesh = trimesh.load("model.stl", force="mesh"); kind = "solid"
-    if len(mesh.faces) > 400_000:
+    if len(mesh.faces) > MOST:
         sys.exit("The model has too many triangles. Simplify it.")
     n = mesh.face_normals; z = mesh.triangles[:, :, 2].max(1)
     down = n[:, 2] < -np.cos(np.radians(45)) - 1e-3; base = down & (z < .05)

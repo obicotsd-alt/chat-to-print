@@ -72,3 +72,31 @@ print("cut and join work")
 t = time.time(); ball = trimesh.creation.icosphere(subdivisions=8, radius=40); n = len(ball.faces); ball.export("ball.stl"); m, said = load("ball.stl")
 assert n > 1_000_000 and len(m.faces) <= models.MAX_FACES and near(m.extents, (80, 80, 80), .1) and m.is_watertight, said
 print(f"{n} triangles simplified in {time.time() - t:.0f} s")
+
+# Relief: smooth at every angle, closed, light where nothing happens, and only where it was asked for.
+t = time.time(); a = np.linspace(0, 2 * np.pi, 200); ring = np.c_[8 * np.cos(a), 20 + 8 * np.sin(a)]
+assert near(models.distance(np.array([0, 10.]), np.array([20, 20.]), ring), (8, 2)), "distance to a curve"
+cup = Cylinder(20, 40) - Pos(0, 0, 3) * Cylinder(17, 40); cup = Pos(0, 0, 20) * cup
+ridge = lambda x, y, z: np.where(np.hypot(x, y) > 19.5, 1.5 * np.clip(1 - (models.distance(20 * np.arctan2(y, x), z, ring) / 2) ** 2, 0, 1), 0)
+s = models.sculpt(cup, ridge); r = np.hypot(s.vertices[:, 0], s.vertices[:, 1]); up = r > 20.02
+assert s.is_watertight and near(r.max(), 21.5, .03) and len(s.faces) < 150_000 and abs(s.volume - cup.volume - 205) < 6, (len(s.faces), r.max(), s.volume - cup.volume)
+u, z = 20 * np.arctan2(s.vertices[up, 1], s.vertices[up, 0]), s.vertices[up, 2]; assert models.distance(u, z, ring).max() < 2.05, "relief in the wrong place"
+c = s.triangles_center; on = models.distance(20 * np.arctan2(c[:, 1], c[:, 0]), c[:, 2], ring) < 1.5; on &= np.hypot(c[:, 0], c[:, 1]) > 19.5
+off = np.abs(np.hypot(c[on, 0], c[on, 1]) - 20 - ridge(*c[on].T)); assert off.max() < .08, ("the ridge is stepped", off.max())
+gap = trimesh.creation.box((10, 10, 10)); gap.update_faces(np.arange(12) > 0)
+try:
+    models.sculpt(gap, lambda x, y, z: 0 * x); raise SystemExit("relief on a shape with gaps")
+except ValueError as e:
+    assert "gaps" in str(e), e
+print(f"relief is smooth, {len(s.faces)} triangles in {time.time() - t:.0f} s")
+
+sys.argv = ["build.py", ".", "--script-only"]; open("model.py", "w").write("pass\n"); import build
+with contextlib.redirect_stdout(io.StringIO()):
+    small = build.lighter(ball)
+assert len(small.faces) <= build.MOST and small.is_watertight and near(small.extents, (80, 80, 80), .05)
+def grid(n):   # a ring drawn on a plain grid of n x n squares, 40 mm wide
+    g = np.linspace(-20, 20, n + 1); x, y = np.meshgrid(g, g); z = 1.5 * (abs(np.hypot(x, y) - 12) < 5); i = np.arange(n * (n + 1)).reshape(n, n + 1)[:, :-1].ravel()
+    return trimesh.Trimesh(np.c_[x.ravel(), y.ravel(), z.ravel()], np.r_[np.c_[i, i + 1, i + n + 2], np.c_[i, i + n + 2, i + n + 1]])
+rough = trimesh.util.concatenate([grid(60).apply_translation([50 * k, 0, 0]) for k in range(12)])
+assert build.stepped(rough) and not build.stepped(s) and not build.stepped(trimesh.creation.box((10, 10, 10)))
+print("detailed meshes are made lighter, and stepped relief is noticed")
