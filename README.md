@@ -36,7 +36,7 @@ Design 3D-printable parts by chatting with Claude, with no CAD skills needed. Ch
   </tr>
   <tr>
     <td><img src="docs/images/step-describe.png" alt="A chat message asking for a battery holder, and the reply"></td>
-    <td><img src="docs/images/step-measure.png" alt="Two holes selected on the model, 19 mm apart"></td>
+    <td><img src="docs/images/step-measure.png" alt="Two holes selected on the model, 19 mm apart, with a box around the model showing its outside size"></td>
     <td><img src="docs/images/step-slice.png" alt="The slicing window with print time, weight and a print button"></td>
   </tr>
   <tr>
